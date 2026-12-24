@@ -17,6 +17,11 @@ export function setOnSpecLoaded(f: (url: string) => void): void {
   onSpecLoaded = f;
 }
 
+export function storeSpec(url: string, res: ResolveResult): void {
+  specCache.set(url, res);
+  onSpecLoaded(url);
+}
+
 export async function ensureSpec(
   context: vscode.ExtensionContext,
   url: string,
@@ -24,8 +29,7 @@ export async function ensureSpec(
 ): Promise<ResolveResult> {
   if (!force && specCache.has(url)) return specCache.get(url)!;
   const res = await resolveSpec(url, { fetcher: specFetcher(context, url) });
-  specCache.set(url, res);
-  onSpecLoaded(url);
+  storeSpec(url, res);
   // springdoc groups: the primary group's spec is already here — its group node must not fetch it again.
   if (res.groups && res.groups.length > 1 && !specCache.has(res.specUrl)) {
     specCache.set(res.specUrl, { ...res, groups: undefined });

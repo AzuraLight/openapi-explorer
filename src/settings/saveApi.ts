@@ -10,7 +10,7 @@ import {
 } from "../auth/credentials";
 import { listEndpoints } from "../spec/model";
 import { LoginRequiredError, resolveSpec, type ResolveResult } from "../spec/specLoader";
-import { specCache, specFetcher } from "../spec/specStore";
+import { specFetcher, storeSpec } from "../spec/specStore";
 import type { CancelSignal, SettingsData, SettingsInit } from "./apiSettingsPanel";
 
 type Post = (m: object) => void;
@@ -164,6 +164,6 @@ export async function saveApi(
       ...[...apisOnHost(host), ...(original ? apisOnHost(hostOf(original)) : [])].map((e) => e.url),
     ]),
   ]);
-  if (res) specCache.set(data.url, res);
+  if (res) storeSpec(data.url, res);
   return true;
 }
