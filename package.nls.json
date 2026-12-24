@@ -27,5 +27,5 @@
   "config.headers": "Extra HTTP headers sent when fetching the spec and with Try it out. e.g. `{ \"X-Api-Key\": \"...\" }`. They are sent to every host, including API servers on another origin and cross-origin redirect targets (`Authorization` and `Cookie` are dropped there). For tokens, prefer the `Swagger: Set Auth Token` command (SecretStorage).",
   "config.strictSSL": "Whether to verify TLS certificates. Set false only for corporate private-certificate environments.",
   "config.caCertPath": "Path to a corporate private CA certificate (PEM). When set, verification uses this CA.",
-  "config.proxy": "Proxy URL. When empty, uses VS Code's http.proxy setting or the HTTPS_PROXY/HTTP_PROXY environment variable."
+  "config.proxy": "Proxy URL. When empty, uses VS Code's http.proxy setting or the HTTPS_PROXY/HTTP_PROXY environment variable. Hosts in VS Code's http.noProxy setting (when empty, NO_PROXY) bypass the proxy."
 }

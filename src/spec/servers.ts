@@ -6,12 +6,7 @@
 //    https://swagger.io/specification/v2/ (#swaggerHost, #swaggerBasePath, #swaggerSchemes)
 //  - Neither: the spec URL's origin.
 import { originOf } from "../apis/url";
-import type { OpenApiSpec } from "../types";
-
-interface ServerObject {
-  url?: string;
-  variables?: Record<string, { default?: string }>;
-}
+import type { OpenApiSpec, ServerObject } from "../types";
 
 const stripTrailingSlash = (s: string) => s.replace(/\/+$/, "");
 
@@ -32,19 +27,18 @@ function absoluteServerUrl(server: ServerObject, specUrl: string): string | null
 export function resolveBaseUrl(spec: OpenApiSpec, specUrl: string): string {
   const fallback = originOf(specUrl) ?? specUrl;
   if (spec.swagger) {
-    const s2 = spec as OpenApiSpec & { host?: string; schemes?: string[] };
     let u: URL | null = null;
     try {
       u = new URL(specUrl);
     } catch {
       /* keep null */
     }
-    const scheme = (s2.schemes?.[0] || u?.protocol.replace(":", "") || "https").toLowerCase();
-    const host = s2.host || u?.host;
+    const scheme = (spec.schemes?.[0] || u?.protocol.replace(":", "") || "https").toLowerCase();
+    const host = spec.host || u?.host;
     if (!host) return fallback;
     return stripTrailingSlash(`${scheme}://${host}${spec.basePath || ""}`);
   }
-  const servers = (spec as { servers?: ServerObject[] }).servers;
+  const { servers } = spec;
   if (Array.isArray(servers) && servers.length) {
     return absoluteServerUrl(servers[0], specUrl) ?? fallback;
   }

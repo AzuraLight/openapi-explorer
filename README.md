@@ -73,9 +73,15 @@ marker (and the saved username) on APIs that have credentials.
 | `swaggerViewer.headers` | `{}` | Extra HTTP headers sent when fetching the spec and with Try it out (see Security notes). |
 | `swaggerViewer.strictSSL` | `true` | Verify TLS certificates. Set `false` only for private-certificate environments. |
 | `swaggerViewer.caCertPath` | `""` | Path to a corporate private CA certificate (PEM). |
-| `swaggerViewer.proxy` | `""` | Proxy URL. When empty, uses VS Code `http.proxy` or `HTTPS_PROXY`/`HTTP_PROXY`. |
+| `swaggerViewer.proxy` | `""` | Proxy URL. When empty, uses VS Code `http.proxy` or `HTTPS_PROXY`/`HTTP_PROXY`. Hosts in VS Code `http.noProxy` (when empty, `NO_PROXY`) bypass the proxy. |
 
 > Settings keys keep the `swaggerViewer.*` prefix for backward compatibility.
+
+`swaggerViewer.proxy` on older VS Code versions, with `http.proxySupport` at its default (`override`):
+
+- **1.95 and earlier**: VS Code ignores it. Use `http.proxy` instead, or set `http.proxySupport` to `fallback`.
+- **1.96 to 1.100**: it works, but CA certificates installed in the OS are not trusted. Set
+  `swaggerViewer.caCertPath` for a private CA.
 
 ## Security notes
 
@@ -85,12 +91,12 @@ marker (and the saved username) on APIs that have credentials.
   exactly one. With several hosts you are asked which host(s) it belongs to, and it is not sent until
   you choose.
 - An `Authorization` or `Cookie` header you put in `swaggerViewer.headers` is sent with spec requests to
-  **every** host. It is dropped for Try it out calls to another origin and on cross-origin
-  redirects. Prefer the per-host token command for credentials.
+  **every** host. Prefer the per-host token command for credentials.
 - Other headers in `swaggerViewer.headers` (e.g. `X-Api-Key`) are also sent to **every** host, including API
   servers on another origin and cross-origin redirect targets.
 - `Authorization` / `Cookie` are **dropped on cross-origin redirects**. In Try it out, the stored token or
-  password is only sent to the spec's own origin, so a malicious `servers` entry cannot exfiltrate it.
+  password and these two headers from `swaggerViewer.headers` are only sent to the spec's own origin, so a
+  malicious `servers` entry cannot exfiltrate them.
 - Credentials you enter in Swagger UI yourself (**Authorize**) are sent to the selected API server, also when it
   is on another origin, as Swagger UI does.
 - `strictSSL: false` is a temporary escape hatch for private-certificate environments — prefer

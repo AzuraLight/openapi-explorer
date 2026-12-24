@@ -113,7 +113,7 @@ export async function testConnection(
 export async function saveApi(
   deps: {
     context: vscode.ExtensionContext;
-    pendingApis: Set<string>;
+    onAdded: () => void; // a new API is in the settings now
     forgetApis: (urls: string[]) => void;
   },
   init: SettingsInit,
@@ -149,7 +149,7 @@ export async function saveApi(
     await updateEntry(original, () => ({ name, url: data.url }));
   } else {
     await appendSpec({ name, url: data.url });
-    deps.pendingApis.delete(init.key);
+    deps.onAdded();
   }
   const host = hostOf(data.url);
   // A local file has no host to hold credentials.

@@ -1,7 +1,7 @@
 // Even given a UI page (HTML) URL, it auto-discovers the actual spec (JSON),
 // including springdoc's grouped specs (swagger-config `urls`).
 // Takes an injected fetcher to decouple from vscode/network → unit testable.
-import { isFileUrl } from "../apis/url";
+import { isFileUrl, originOf } from "../apis/url";
 import type { Fetcher, OpenApiSpec, Schema } from "../types";
 
 interface SpecGroup {
@@ -105,11 +105,8 @@ export interface ResolveResult {
 // springdoc's Swagger UI reads its groups from springdoc.swagger-ui.configUrl,
 // default /v3/api-docs/swagger-config — https://springdoc.org/properties.html
 function swaggerConfigUrl(inputUrl: string): string | null {
-  try {
-    return `${new URL(inputUrl).origin}/v3/api-docs/swagger-config`;
-  } catch {
-    return null;
-  }
+  const origin = originOf(inputUrl);
+  return origin && `${origin}/v3/api-docs/swagger-config`;
 }
 
 interface SwaggerConfig {

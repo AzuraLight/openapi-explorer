@@ -6,7 +6,7 @@ import { genFetchClient } from "../codegen/genClient";
 import { genCurl } from "../codegen/genCurl";
 import { genTsForEndpoint } from "../codegen/genTypes";
 import { requestBodyOf } from "../codegen/requestBody";
-import { deref, endpointDetail, listEndpoints } from "./model";
+import { deref, effectiveParameters, endpointDetail, listEndpoints } from "./model";
 import { resolveBaseUrl } from "./servers";
 import type { Fetcher, OpenApiSpec } from "../types";
 
@@ -141,8 +141,8 @@ test("E4: path-level parameters apply to operations; the operation overrides sam
     },
     components: { parameters: { Page: { name: "page", in: "query", schema: { type: "integer" } } } } as any,
   };
-  const d = endpointDetail(spec, "/users/{id}", "GET")!;
-  const byKey = Object.fromEntries(d.parameters.map((p) => [`${p.in}:${p.name}`, p]));
+  const parameters = effectiveParameters(spec, "/users/{id}", spec.paths!["/users/{id}"].get);
+  const byKey = Object.fromEntries(parameters.map((p) => [`${p.in}:${p.name}`, p]));
   assert.deepEqual(Object.keys(byKey).sort(), ["header:X-Trace", "path:id", "query:page"]);
   assert.equal(byKey["header:X-Trace"].description, "from op");
 });
@@ -198,10 +198,8 @@ test("E13: Swagger 2 `in: formData` becomes a form request body (content type fr
   assert.deepEqual(body.schema?.properties?.file, { type: "string", format: "binary" });
   assert.equal(body.schema?.properties?.note.type, "string");
   assert.deepEqual(body.schema?.required, ["file"]);
-  assert.deepEqual(
-    d.parameters.map((p) => `${p.in}:${p.name}:${p.type}`),
-    ["path:id:integer"]
-  );
+  assert.deepEqual(d.parameters, [{ name: "id", in: "path" }]);
+  assert.match(genFetchClient(s2, d, "https://x.test/docs"), /\(id: number, /);
 });
 
 test("E14: Swagger 2 `responses.*.schema` is the response type", () => {
@@ -289,8 +287,7 @@ test("$ref summary/description override the referenced object's (OAS 3.1 Referen
       responses: { Ok: { description: "plain ok" } },
     },
   } as any;
-  const d = endpointDetail(spec, "/x", "GET")!;
-  assert.equal(d.parameters[0].description, "overridden");
+  assert.equal(effectiveParameters(spec, "/x", spec.paths["/x"].get)[0].description, "overridden");
   assert.equal(deref(spec, spec.paths["/x"].get.responses["200"]).description, "custom ok");
 });
 

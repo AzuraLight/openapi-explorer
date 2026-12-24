@@ -15,11 +15,11 @@ function showSpec(context: vscode.ExtensionContext, res: ResolveResult, focus?: 
 export async function openSpec(
   context: vscode.ExtensionContext,
   url: string,
-  stillWanted: () => boolean = () => true
+  onlyIfShown = false
 ): Promise<void> {
   try {
     const res = await ensureSpec(context, url);
-    if (stillWanted()) showSpec(context, res);
+    if (!onlyIfShown || shownSpecUrl() === url) showSpec(context, res);
   } catch (e: any) {
     vscode.window.showErrorMessage(vscode.l10n.t("Failed to open Swagger UI: {0}", e?.message ?? String(e)));
   }
@@ -28,7 +28,7 @@ export async function openSpec(
 // After these APIs changed: redraw the panel if it shows one of them (and still does once it is loaded).
 export async function redrawShown(context: vscode.ExtensionContext, urls: string[]): Promise<void> {
   const shown = shownSpecUrl();
-  if (urls.includes(shown)) await openSpec(context, shown, () => shownSpecUrl() === shown);
+  if (urls.includes(shown)) await openSpec(context, shown, true);
 }
 
 export async function openOperation(context: vscode.ExtensionContext, node: Node): Promise<void> {

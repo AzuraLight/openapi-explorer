@@ -7,12 +7,17 @@ export interface OpenApiSpec {
   host?: string; // Swagger 2
   schemes?: string[]; // Swagger 2
   consumes?: string[]; // Swagger 2 (global)
-  servers?: { url?: string; variables?: Record<string, { default?: string }> }[]; // OpenAPI 3
+  servers?: ServerObject[]; // OpenAPI 3
   // Path Item: operations by method, plus path-level `parameters` (and summary/description/servers).
   paths?: Record<string, Record<string, any>>;
   components?: { schemas?: Record<string, Schema>; securitySchemes?: Record<string, unknown> };
   definitions?: Record<string, Schema>;
   securityDefinitions?: Record<string, unknown>;
+}
+
+export interface ServerObject {
+  url?: string;
+  variables?: Record<string, { default?: string }>;
 }
 
 export interface Operation {
@@ -56,7 +61,6 @@ export interface Schema {
   type?: string;
   format?: string;
   description?: string;
-  example?: unknown;
   enum?: unknown[];
   items?: Schema;
   properties?: Record<string, Schema>;
@@ -88,9 +92,6 @@ export interface EndpointSummary {
 interface ParamDetail {
   name: string;
   in: string;
-  required: boolean;
-  type: string;
-  description: string;
 }
 
 export interface EndpointDetail {

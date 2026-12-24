@@ -112,12 +112,6 @@ export function endpointDetail(spec: OpenApiSpec, path: string, method: string):
   if (!op) return null;
   const parameters = effectiveParameters(spec, path, op)
     .filter((p) => p.in !== "body" && p.in !== "formData")
-    .map((p) => ({
-      name: p.name || "",
-      in: p.in || "",
-      required: !!p.required,
-      type: shortType(p.schema || (p as Schema)),
-      description: p.description || "",
-    }));
+    .map((p) => ({ name: p.name || "", in: p.in || "" }));
   return { method: method.toUpperCase(), path, summary: op.summary || "", parameters };
 }

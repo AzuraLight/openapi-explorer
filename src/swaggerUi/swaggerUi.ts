@@ -86,6 +86,11 @@ export function openSwaggerUi(
 // Execute the webview's proxied fetch in node and return the result (CORS bypass + token/proxy/CA applied).
 async function handleMessage(msg: any): Promise<void> {
   if (!panel || msg?.type !== "swaggerFetch") return;
+  // The panel may be closed (and another one opened) while the request runs: the result is then dropped.
+  const from = panel;
+  const reply = (m: object) => {
+    if (panel === from) from.webview.postMessage({ type: "swaggerFetchResult", ...m });
+  };
   // body: text body; bodyBase64: binary/multipart body serialized by the webview.
   const { id, url, method, headers, body, bodyBase64 } = msg;
   try {
@@ -107,15 +112,14 @@ async function handleMessage(msg: any): Promise<void> {
     for (const k of Object.keys(safeHeaders)) {
       if (/^(content-encoding|content-length|transfer-encoding)$/i.test(k)) delete safeHeaders[k];
     }
-    panel.webview.postMessage({
-      type: "swaggerFetchResult",
+    reply({
       id,
       status: result.status,
       headers: safeHeaders,
       bodyBase64: result.bodyBytes.toString("base64"), // binary-safe; decoded in the webview
     });
   } catch (e: any) {
-    panel.webview.postMessage({ type: "swaggerFetchResult", id, error: e?.message ?? String(e) });
+    reply({ id, error: e?.message ?? String(e) });
   }
 }
 

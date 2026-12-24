@@ -1,6 +1,7 @@
 {
   "Failed to load": "불러오기 실패",
   "Failed to load spec: {0}": "스펙 로드 실패: {0}",
+  "Failed to generate code: {0}": "코드 생성 실패: {0}",
   "Copied {0} to clipboard.": "{0}을(를) 클립보드에 복사했습니다.",
   "No Swagger spec registered.": "등록된 Swagger 스펙이 없습니다.",
   "Select a spec (gateway)": "스펙(게이트웨이) 선택",

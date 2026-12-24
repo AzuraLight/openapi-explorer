@@ -35,8 +35,8 @@ export function createApiSettings(deps: ApiSettingsDeps) {
     test: (init, data, post) => testConnection(context, init, data, post),
 
     async save(init, data, anyway, post, signal) {
-      if (!(await saveApi({ context, pendingApis, forgetApis }, init, data, anyway, post, signal)))
-        return false;
+      const onAdded = () => pendingApis.delete(init.key);
+      if (!(await saveApi({ context, onAdded, forgetApis }, init, data, anyway, post, signal))) return false;
       drafts.delete(init.key);
       // The first API was just added: a legacy token now has exactly one host to move to.
       if (registeredHosts().length === 1) void migrateLegacyToken(context, resetCaches, async () => {});
