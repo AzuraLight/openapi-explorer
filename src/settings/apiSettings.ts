@@ -342,9 +342,19 @@ export function createApiSettings(deps: ApiSettingsDeps) {
       pendingApis.delete(n._pendingKey);
       return provider.refresh();
     }
+    const remove = vscode.l10n.t("Remove API");
+    const answer = await vscode.window.showWarningMessage(
+      vscode.l10n.t("Remove {0}?", String(n.label)),
+      { modal: true },
+      remove
+    );
+    if (answer !== remove) return;
     settings.close(n._specUrl!, true);
     drafts.delete(n._specUrl!);
     await updateEntry(n._specUrl!, () => null);
+    // The host's credentials go too, unless another API still uses that host (as when an API moves host).
+    const host = hostOf(n._specUrl!);
+    if (!isFileUrl(n._specUrl!) && otherApisOnHost(host).length === 0) await writeCreds(host, {});
     forgetApis([n._specUrl!]);
     releaseWatchers();
   }

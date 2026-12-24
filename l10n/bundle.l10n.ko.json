@@ -13,6 +13,8 @@
   "Enter an http(s) or file:// URL": "http(s) 또는 file:// 주소를 입력하세요",
   "This API is already registered: {0}": "이미 등록된 API입니다: {0}",
   "Save Anyway": "그래도 저장",
+  "Remove API": "API 제거",
+  "Remove {0}?": "{0}을(를) 제거할까요?",
   "No OpenAPI spec found at {0}.": "{0}에서 OpenAPI 스펙을 찾지 못했습니다.",
   "Spec URL": "스펙 주소",
   "Username": "아이디",

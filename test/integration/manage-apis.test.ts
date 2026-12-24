@@ -218,6 +218,7 @@ test("Remove and Copy URL act on the clicked node; removing a 'New API' closes i
   let [, b] = await roots();
   await rec.commands["swaggerViewer.copyApiUrl"](b);
   assert.equal(rec.clipboard, "https://b.example.com/api-docs");
+  rec.answers.push("Remove API");
   await rec.commands["swaggerViewer.removeApi"](b);
   assert.deepEqual(
     specs().map((s: any) => s.name),

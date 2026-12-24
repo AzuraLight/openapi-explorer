@@ -91,7 +91,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!url) return;
       try {
         const res = await ensureSpec(context, url);
-        const httpOptions = await buildHttpOptions(context, res.specUrl);
+        const httpOptions = () => buildHttpOptions(context, res.specUrl);
         openSwaggerUi(context, res.spec, res.spec.info?.title || "Swagger UI", res.specUrl, httpOptions);
       } catch (e: any) {
         vscode.window.showErrorMessage(

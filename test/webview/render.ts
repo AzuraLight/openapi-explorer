@@ -23,7 +23,7 @@ export function renderWebview(
 ): Rendered {
   fakeVscode.__reset();
   const { context } = makeContext();
-  openSwaggerUi(context, spec, spec.info?.title || "t", specUrl, { headers }, focus);
+  openSwaggerUi(context, spec, spec.info?.title || "t", specUrl, async () => ({ headers }), focus);
   const rec = fakeVscode.__rec;
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "oae-webview-")), "index.html");
   fs.writeFileSync(file, rec.htmlSets[rec.htmlSets.length - 1]);

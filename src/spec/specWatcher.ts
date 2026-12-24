@@ -30,12 +30,8 @@ export function watchSpecFiles(
     try {
       const res = await ensureSpec(context, shown);
       if (shownSpecUrl() !== shown) return;
-      openSwaggerUi(
-        context,
-        res.spec,
-        res.spec.info?.title || "Swagger UI",
-        res.specUrl,
-        await buildHttpOptions(context, res.specUrl)
+      openSwaggerUi(context, res.spec, res.spec.info?.title || "Swagger UI", res.specUrl, () =>
+        buildHttpOptions(context, res.specUrl)
       );
     } catch (e: any) {
       vscode.window.showErrorMessage(

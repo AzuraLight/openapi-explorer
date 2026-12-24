@@ -80,6 +80,7 @@ test("removing the API releases its file watcher", async () => {
   const { node } = await activateWith(pathToFileURL(f).href);
   await rec.treeProvider.getChildren(node);
   assert.equal(rec.watchers.filter((w: any) => !w.disposed).length, 1);
+  rec.answers.push("Remove API");
   await rec.commands["swaggerViewer.removeApi"](node);
   assert.ok(rec.watchers.every((w: any) => w.disposed));
 });

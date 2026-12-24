@@ -24,7 +24,7 @@
   "config.specs": "등록된 API(게이트웨이/서비스). OpenAPI 패널에서 관리합니다: ＋ / 우클릭 **API 추가**, **이름 변경**, **주소 수정**, **API 제거**. 예: `[{ \"name\": \"Gateway\", \"url\": \"https://api.example.com/api-docs\" }]`",
   "config.specs.name": "표시 이름",
   "config.specs.url": "Swagger/OpenAPI URL",
-  "config.headers": "스펙 요청 시 추가할 HTTP 헤더. 예: `{ \"X-Api-Key\": \"...\" }`. 토큰은 보안상 `Swagger: 인증 토큰 설정` 명령(SecretStorage) 사용을 권장합니다.",
+  "config.headers": "스펙 요청과 Try it out에 추가할 HTTP 헤더. 예: `{ \"X-Api-Key\": \"...\" }`. 다른 origin의 API 서버와 크로스-오리진 리다이렉트 대상을 포함해 모든 호스트로 전송됩니다(`Authorization`과 `Cookie`는 이때 제거됩니다). 토큰은 보안상 `Swagger: 인증 토큰 설정` 명령(SecretStorage) 사용을 권장합니다.",
   "config.strictSSL": "TLS 인증서 검증 여부. 사내 사설 인증서 환경에서만 false로.",
   "config.caCertPath": "사내 사설 CA 인증서 파일(PEM) 경로. 지정 시 해당 CA로 검증합니다.",
   "config.proxy": "프록시 URL. 비우면 VS Code의 http.proxy 설정 또는 HTTPS_PROXY/HTTP_PROXY 환경변수를 사용합니다."

@@ -24,7 +24,7 @@
   "config.specs": "Registered APIs (gateways/services). Managed from the OpenAPI view: ＋ / right-click **Add API**, **Rename**, **Edit URL**, **Remove API**. e.g. `[{ \"name\": \"Gateway\", \"url\": \"https://api.example.com/api-docs\" }]`.",
   "config.specs.name": "Display name",
   "config.specs.url": "Swagger/OpenAPI URL",
-  "config.headers": "Extra HTTP headers sent when fetching the spec. e.g. `{ \"X-Api-Key\": \"...\" }`. For tokens, prefer the `Swagger: Set Auth Token` command (SecretStorage).",
+  "config.headers": "Extra HTTP headers sent when fetching the spec and with Try it out. e.g. `{ \"X-Api-Key\": \"...\" }`. They are sent to every host, including API servers on another origin and cross-origin redirect targets (`Authorization` and `Cookie` are dropped there). For tokens, prefer the `Swagger: Set Auth Token` command (SecretStorage).",
   "config.strictSSL": "Whether to verify TLS certificates. Set false only for corporate private-certificate environments.",
   "config.caCertPath": "Path to a corporate private CA certificate (PEM). When set, verification uses this CA.",
   "config.proxy": "Proxy URL. When empty, uses VS Code's http.proxy setting or the HTTPS_PROXY/HTTP_PROXY environment variable."

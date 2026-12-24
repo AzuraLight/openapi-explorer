@@ -28,7 +28,7 @@ export async function openOperation(context: vscode.ExtensionContext, node: Node
             path: node._path,
           }
         : undefined;
-  const httpOptions = await buildHttpOptions(context, res.specUrl);
+  const httpOptions = () => buildHttpOptions(context, res.specUrl);
   openSwaggerUi(context, res.spec, res.spec.info?.title || "Swagger UI", res.specUrl, httpOptions, focus);
 }
 

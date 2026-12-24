@@ -16,8 +16,9 @@ let panel: vscode.WebviewPanel | null = null;
 let currentSpecUrl = ""; // spec the current panel is showing (re-render if different)
 let currentSpec: OpenApiSpec | null = null; // its loaded object — a reload (Refresh, file change) gives a new one
 let currentBase = ""; // that spec's origin — credentials are only sent to this origin
-// The panel is reused, so keep the latest options (token/proxy/CA) in the module for the message handler to read.
-let currentHttpOptions: HttpOptions = {};
+// Builds the options (token/proxy/CA) from the settings current at that moment; the message handler calls it
+// for each request, so a changed or removed token applies to the open panel.
+let currentHttpOptions: () => Promise<HttpOptions> = async () => ({});
 
 // URL of the spec the open panel shows ("" when closed).
 export function shownSpecUrl(): string {
@@ -29,7 +30,7 @@ export function openSwaggerUi(
   spec: OpenApiSpec,
   title: string,
   baseUrl: string,
-  httpOptions: HttpOptions,
+  httpOptions: () => Promise<HttpOptions>,
   focus?: FocusTarget
 ): void {
   currentHttpOptions = httpOptions;
@@ -87,14 +88,14 @@ async function handleMessage(msg: any): Promise<void> {
   // body: text body; bodyBase64: binary/multipart body serialized by the webview.
   const { id, url, method, headers, body, bodyBase64 } = msg;
   try {
-    // Token/cookies are only sent to the same host as the spec origin (prevents credential leakage to other hosts).
+    // Stored/configured Authorization and cookies are only sent to the spec's origin (prevents credential leakage
+    // to other hosts). What the user entered in Swagger UI goes to the API server as is, like Swagger UI itself
+    // (https://github.com/swagger-api/swagger-js/blob/master/src/execute/oas3/build-request.js).
     const sameOrigin = originOf(url) === currentBase;
-    const baseHeaders = sameOrigin
-      ? currentHttpOptions.headers
-      : stripSensitiveHeaders(currentHttpOptions.headers);
-    const reqHeaders = sameOrigin ? headers || {} : stripSensitiveHeaders(headers || {});
+    const httpOptions = await currentHttpOptions();
+    const baseHeaders = sameOrigin ? httpOptions.headers : stripSensitiveHeaders(httpOptions.headers);
     const result = await httpRequest(
-      { ...currentHttpOptions, headers: { ...baseHeaders, ...reqHeaders } },
+      { ...httpOptions, headers: { ...baseHeaders, ...(headers || {}) } },
       {
         method: method || "GET",
         url,

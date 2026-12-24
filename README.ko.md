@@ -66,7 +66,7 @@
 | --- | --- | --- |
 | `swaggerViewer.url` | `""` | 기본 스펙 URL. UI 페이지(`api-docs`) 주소도 자동 탐색됩니다. |
 | `swaggerViewer.specs` | `[]` | 다중 게이트웨이 등록: `[{ "name": "Gateway", "url": "https://api.example.com/api-docs" }]`. |
-| `swaggerViewer.headers` | `{}` | 스펙 요청 시 추가할 HTTP 헤더. |
+| `swaggerViewer.headers` | `{}` | 스펙 요청과 Try it out에 추가할 HTTP 헤더(보안 메모 참고). |
 | `swaggerViewer.strictSSL` | `true` | TLS 인증서 검증. 사설 인증서 환경에서만 `false`. |
 | `swaggerViewer.caCertPath` | `""` | 사내 사설 CA 인증서(PEM) 경로. |
 | `swaggerViewer.proxy` | `""` | 프록시 URL. 비우면 VS Code `http.proxy` 또는 `HTTPS_PROXY`/`HTTP_PROXY` 사용. |
@@ -81,8 +81,12 @@
   여러 개면 어느 호스트용인지 묻고, 고르기 전에는 보내지 않습니다.
 - `swaggerViewer.headers` 에 직접 넣은 `Authorization` 헤더는 **모든** 호스트로 전송됩니다.
   자격 증명은 호스트별 토큰 명령을 쓰세요.
-- 자격증명(`Authorization`/`Cookie`)은 **크로스-오리진 리다이렉트 시 제거**되고, 스펙 origin과
-  동일 호스트로만 전송됩니다 → 악의적 `servers` 항목으로 토큰이 유출되지 않습니다.
+- `swaggerViewer.headers` 의 다른 헤더(예: `X-Api-Key`)도 **모든** 호스트로 전송됩니다. 다른 origin의 API 서버와
+  크로스-오리진 리다이렉트 대상도 포함됩니다.
+- `Authorization`/`Cookie`는 **크로스-오리진 리다이렉트 시 제거**됩니다. Try it out에서 저장된 토큰과 비밀번호는
+  스펙의 origin으로만 전송됩니다 → 악의적 `servers` 항목으로 유출되지 않습니다.
+- Swagger UI에 직접 입력한 인증 정보(**Authorize**)는 Swagger UI와 같이, 고른 API 서버가 다른 origin이어도
+  그 서버로 전송됩니다.
 - `strictSSL: false`는 사설 인증서 환경의 임시 우회용입니다. 가능하면 `caCertPath`로 CA를 지정하세요.
 
 ## 개발

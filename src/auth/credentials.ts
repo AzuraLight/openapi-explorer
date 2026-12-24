@@ -26,7 +26,9 @@ export async function buildHeaders(
 ): Promise<Record<string, string>> {
   const cfg = vscode.workspace.getConfiguration("swaggerViewer");
   const headers: Record<string, string> = { ...(cfg.get<Record<string, string>>("headers") || {}) };
-  if (!headers["Authorization"] && targetUrl) {
+  // Header names are case-insensitive: "authorization" in the settings is a custom Authorization header too.
+  const custom = Object.entries(headers).some(([k, v]) => /^authorization$/i.test(k) && v);
+  if (!custom && targetUrl) {
     const host = hostOf(targetUrl);
     const token = override ? override.token : (await readTokenMap(context))[host];
     const basic = override ? override.basic : (await readBasicAuthMap(context))[host];

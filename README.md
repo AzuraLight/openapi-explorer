@@ -70,7 +70,7 @@ marker (and the saved username) on APIs that have credentials.
 | --- | --- | --- |
 | `swaggerViewer.url` | `""` | Default spec URL. A UI page (`api-docs`) address auto-discovers the real spec. |
 | `swaggerViewer.specs` | `[]` | Register multiple gateways: `[{ "name": "Gateway", "url": "https://api.example.com/api-docs" }]`. |
-| `swaggerViewer.headers` | `{}` | Extra HTTP headers sent when fetching the spec. |
+| `swaggerViewer.headers` | `{}` | Extra HTTP headers sent when fetching the spec and with Try it out (see Security notes). |
 | `swaggerViewer.strictSSL` | `true` | Verify TLS certificates. Set `false` only for private-certificate environments. |
 | `swaggerViewer.caCertPath` | `""` | Path to a corporate private CA certificate (PEM). |
 | `swaggerViewer.proxy` | `""` | Proxy URL. When empty, uses VS Code `http.proxy` or `HTTPS_PROXY`/`HTTP_PROXY`. |
@@ -86,8 +86,12 @@ marker (and the saved username) on APIs that have credentials.
   you choose.
 - An `Authorization` header you put in `swaggerViewer.headers` is sent to **every** host. Prefer the
   per-host token command for credentials.
-- Credentials (`Authorization` / `Cookie`) are **dropped on cross-origin redirects** and are
-  only sent to the spec's own origin, so a malicious `servers` entry cannot exfiltrate a token.
+- Other headers in `swaggerViewer.headers` (e.g. `X-Api-Key`) are also sent to **every** host, including API
+  servers on another origin and cross-origin redirect targets.
+- `Authorization` / `Cookie` are **dropped on cross-origin redirects**. In Try it out, the stored token or
+  password is only sent to the spec's own origin, so a malicious `servers` entry cannot exfiltrate it.
+- Credentials you enter in Swagger UI yourself (**Authorize**) are sent to the selected API server, also when it
+  is on another origin, as Swagger UI does.
 - `strictSSL: false` is a temporary escape hatch for private-certificate environments — prefer
   `caCertPath` to pin the CA instead.
 
