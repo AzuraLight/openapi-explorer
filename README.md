@@ -109,13 +109,18 @@ Press `F5` (Run Extension) to launch an Extension Development Host for debugging
 ```text
 openapi-explorer/
 ├─ src/
-│  ├─ extension.ts    # activation, tree, commands, SecretStorage token
-│  ├─ specLoader.ts   # UI URL → real spec discovery + cache (injectable fetcher → testable)
-│  ├─ http.ts         # network: proxy / private CA / strictSSL / headers
-│  ├─ swaggerUi.ts    # embedded Swagger UI webview + proxied "Try it out"
-│  ├─ model.ts        # structuring + TS type / client / cURL generation
+│  ├─ extension.ts    # activation, commands
 │  ├─ types.ts        # OpenAPI + structured types
-│  └─ *.test.ts       # unit tests
+│  ├─ apis/           # registered APIs (settings read / write)
+│  ├─ auth/           # per-host credentials (SecretStorage)
+│  ├─ network/        # proxy / private CA / strictSSL / headers
+│  ├─ spec/           # UI URL → real spec discovery + cache, local files, structuring
+│  ├─ tree/           # sidebar tree
+│  ├─ swaggerUi/      # embedded Swagger UI webview + proxied "Try it out"
+│  ├─ settings/       # API settings tab, add / remove API
+│  ├─ search/         # endpoint search
+│  ├─ codegen/        # TS type / client / cURL generation
+│  └─ */*.test.ts     # unit tests
 ├─ scripts/copy-swagger-ui.mjs   # copy bundled Swagger UI assets
 ├─ esbuild.mjs · tsconfig.json · eslint.config.mjs · .prettierrc.json
 ├─ .github/workflows/ci.yml

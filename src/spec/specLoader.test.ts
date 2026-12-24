@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { candidateUrls, resolveSpec, clearCache } from "./specLoader";
-import type { Fetcher, HttpResponse } from "./types";
+import type { Fetcher, HttpResponse } from "../types";
 
 test("candidateUrls includes NestJS -json and common spec paths", () => {
   const cands = candidateUrls("https://gw.example.com/api-docs");

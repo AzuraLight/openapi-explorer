@@ -1,5 +1,5 @@
-// Code generation defects (roadmap E5–E9) and those found on 2026-11-13.
-// Reference for types: openapi-typescript 7.13.0's actual output (docs/ROADMAP.md, 1.4.0).
+// Code generation defects, including those found on 2026-11-13.
+// Reference for types: openapi-typescript 7.13.0's actual output.
 // Done criterion: the generated code passes `tsc --noEmit`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -7,15 +7,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  endpointDetail,
-  genTsForModel,
-  genTsForEndpoint,
-  genFetchClient,
-  genAxiosClient,
-  genCurl,
-} from "./model";
-import type { OpenApiSpec } from "./types";
+import { endpointDetail } from "../spec/model";
+import { genFetchClient, genAxiosClient } from "./genClient";
+import { genCurl } from "./genCurl";
+import { genTsForModel, genTsForEndpoint } from "./genTypes";
+import type { OpenApiSpec } from "../types";
 
 const spec = {
   openapi: "3.1.0",
@@ -217,7 +213,7 @@ test("generated TS, fetch and axios code compiles with tsc --noEmit", () => {
       write(`axios${i}.ts`, genAxiosClient(spec, d, "https://h.example/docs"));
     });
     for (const m of ["Dto", "Status", "Child", "List"]) write(`model-${m}.ts`, genTsForModel(spec, m));
-    const tsc = join(__dirname, "..", "node_modules", "typescript", "bin", "tsc");
+    const tsc = join(__dirname, "..", "..", "node_modules", "typescript", "bin", "tsc");
     try {
       execFileSync(
         process.execPath,

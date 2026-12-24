@@ -4,9 +4,9 @@
 // (the webview origin is vscode-webview://, so cross-origin fetch is blocked by CORS and yields "Failed to fetch").
 import * as vscode from "vscode";
 import { randomBytes } from "node:crypto";
-import { request as httpRequest, stripSensitiveHeaders, type HttpOptions } from "./http";
-import { absoluteServerTemplate } from "./servers";
-import type { OpenApiSpec } from "./types";
+import { request as httpRequest, stripSensitiveHeaders, type HttpOptions } from "../network/http";
+import { absoluteServerTemplate } from "../spec/servers";
+import type { OpenApiSpec } from "../types";
 
 export type FocusTarget =
   | { kind: "operation"; tag: string; operationId?: string; method: string; path: string }

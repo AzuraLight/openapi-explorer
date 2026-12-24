@@ -3,7 +3,7 @@
 // including springdoc's grouped specs (swagger-config `urls`).
 // Takes an injected fetcher to decouple from vscode/network → unit testable.
 import { isFileUrl } from "./fileFetcher";
-import type { Fetcher, OpenApiSpec, Schema } from "./types";
+import type { Fetcher, OpenApiSpec, Schema } from "../types";
 
 export interface SpecGroup {
   name: string;

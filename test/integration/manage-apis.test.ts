@@ -2,7 +2,7 @@
 // and opens its settings tab in the editor area, where the URL, name and credentials are entered.
 // Registered APIs only expand on click; right-click → "API Settings…" opens their tab.
 //
-// Settings tab protocol (src/apiSettingsPanel.ts)
+// Settings tab protocol (src/settings/apiSettingsPanel.ts)
 //   extension → tab: {type:"init", init, strings} | {type:"status", kind, text, detail?, actions?}
 //   tab → extension: {type:"save"|"saveAnyway"|"test", data} | {type:"cancel"}
 import { test, beforeEach, afterEach } from "node:test";

@@ -203,7 +203,7 @@
     "format": "prettier --write \"**/*.{ts,js,mjs,json,md}\"",
     "format:check": "prettier --check \"**/*.{ts,js,mjs,json,md}\"",
     "test": "npm run test:unit && npm run test:integration",
-    "test:unit": "node --import tsx --test src/*.test.ts",
+    "test:unit": "node --import tsx --test src/*/*.test.ts",
     "test:integration": "NODE_PATH=test/fake-vscode node --import tsx --test test/integration/*.test.ts",
     "test:webview": "NODE_PATH=test/fake-vscode playwright test",
     "sample:gateway": "node --import tsx test/fixtures/sample-gateway.ts",

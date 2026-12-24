@@ -1,16 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  groupByTag,
-  endpointDetail,
-  modelDetail,
-  genTsForModel,
-  genTsForEndpoint,
-  genCurl,
-  genFetchClient,
-  genAxiosClient,
-} from "./model";
-import type { OpenApiSpec } from "./types";
+import { genFetchClient, genAxiosClient } from "../codegen/genClient";
+import { genCurl } from "../codegen/genCurl";
+import { genTsForModel, genTsForEndpoint } from "../codegen/genTypes";
+import { groupByTag, endpointDetail, modelDetail } from "./model";
+import type { OpenApiSpec } from "../types";
 
 // Mini spec with an envelope response ({ success, data: Dto })
 const spec: OpenApiSpec = {

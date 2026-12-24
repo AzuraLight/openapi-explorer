@@ -6,7 +6,7 @@ import * as fs from "node:fs";
 import * as tls from "node:tls";
 import { URL } from "node:url";
 import { HttpsProxyAgent } from "https-proxy-agent";
-import type { Fetcher, HttpResponse } from "./types";
+import type { Fetcher, HttpResponse } from "../types";
 
 export interface HttpOptions {
   headers?: Record<string, string>;

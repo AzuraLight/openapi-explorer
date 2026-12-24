@@ -5,7 +5,7 @@
 //  - Swagger 2: schemes[0]://host + basePath, host defaulting to the host serving the spec —
 //    https://swagger.io/specification/v2/ (#swaggerHost, #swaggerBasePath, #swaggerSchemes)
 //  - Neither: the spec URL's origin.
-import type { OpenApiSpec } from "./types";
+import type { OpenApiSpec } from "../types";
 
 interface ServerObject {
   url?: string;

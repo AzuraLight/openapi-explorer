@@ -2,7 +2,7 @@
 // does not care where a document came from.
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import type { Fetcher, HttpResponse } from "./types";
+import type { Fetcher, HttpResponse } from "../types";
 
 export const isFileUrl = (u: string): boolean => /^file:/i.test(u.trim());
 

@@ -1,10 +1,10 @@
-// The API settings tab (src/apiSettingsPanel.ts) in Chromium: fields per auth method, keyboard, inline status.
+// The API settings tab (src/settings/apiSettingsPanel.ts) in Chromium: fields per auth method, keyboard, inline status.
 import { test, expect, type Page } from "@playwright/test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fakeVscode } from "../helpers/harness";
-import { ApiSettingsPanels, type SettingsInit } from "../../src/apiSettingsPanel";
+import { ApiSettingsPanels, type SettingsInit } from "../../src/settings/apiSettingsPanel";
 
 const base: SettingsInit = {
   key: "new:1",

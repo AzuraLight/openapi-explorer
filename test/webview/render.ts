@@ -1,11 +1,11 @@
-// Render the real Swagger UI webview HTML (src/swaggerUi.ts) to a temp file and bridge its
+// Render the real Swagger UI webview HTML (src/swaggerUi/swaggerUi.ts) to a temp file and bridge its
 // vscode.postMessage to the extension's real message handler.
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { Page } from "@playwright/test";
 import { fakeVscode, makeContext } from "../helpers/harness";
-import { openSwaggerUi, type FocusTarget } from "../../src/swaggerUi";
+import { openSwaggerUi, type FocusTarget } from "../../src/swaggerUi/swaggerUi";
 import type { OpenApiSpec } from "../../src/types";
 
 export interface Rendered {

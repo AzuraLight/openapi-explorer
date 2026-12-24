@@ -2,9 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { resolveSpec, candidateUrls, clearCache } from "./specLoader";
-import { endpointDetail, listEndpoints, genTsForEndpoint, genFetchClient } from "./model";
+import { genFetchClient } from "../codegen/genClient";
+import { genTsForEndpoint } from "../codegen/genTypes";
+import { endpointDetail, listEndpoints } from "./model";
 import { resolveBaseUrl } from "./servers";
-import type { Fetcher, OpenApiSpec } from "./types";
+import type { Fetcher, OpenApiSpec } from "../types";
 
 type Route = { status?: number; type?: string; body: string };
 const fetcherOf =
