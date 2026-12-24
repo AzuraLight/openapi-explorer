@@ -5,6 +5,7 @@
 //  - Swagger 2: schemes[0]://host + basePath, host defaulting to the host serving the spec —
 //    https://swagger.io/specification/v2/ (#swaggerHost, #swaggerBasePath, #swaggerSchemes)
 //  - Neither: the spec URL's origin.
+import { originOf } from "../apis/url";
 import type { OpenApiSpec } from "../types";
 
 interface ServerObject {
@@ -12,18 +13,10 @@ interface ServerObject {
   variables?: Record<string, { default?: string }>;
 }
 
-function originOf(specUrl: string): string | null {
-  try {
-    return new URL(specUrl).origin;
-  } catch {
-    return null;
-  }
-}
-
 const stripTrailingSlash = (s: string) => s.replace(/\/+$/, "");
 
 // servers[] entry → absolute URL (or null if it cannot be resolved).
-export function absoluteServerUrl(server: ServerObject, specUrl: string): string | null {
+function absoluteServerUrl(server: ServerObject, specUrl: string): string | null {
   if (!server || typeof server.url !== "string") return null;
   const url = server.url.replace(/\{([^}]+)\}/g, (m, name) => {
     const d = server.variables?.[name]?.default;

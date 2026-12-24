@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { candidateUrls, resolveSpec, clearCache } from "./specLoader";
+import { candidateUrls, resolveSpec } from "./specLoader";
 import type { Fetcher, HttpResponse } from "../types";
 
 test("candidateUrls includes NestJS -json and common spec paths", () => {
@@ -17,7 +17,6 @@ test("candidateUrls excludes petstore default", () => {
 
 // Whether it discovers the actual spec from a UI (HTML) page via candidate paths (-json)
 test("resolveSpec auto-discovers spec from UI page", async () => {
-  clearCache();
   const specJson = JSON.stringify({ openapi: "3.0.0", info: { title: "X" }, paths: {} });
   const fetcher: Fetcher = async (url): Promise<HttpResponse> => {
     if (url.endsWith("/api-docs")) {
@@ -34,7 +33,6 @@ test("resolveSpec auto-discovers spec from UI page", async () => {
 });
 
 test("resolveSpec uses spec URL directly when JSON returned", async () => {
-  clearCache();
   const specJson = JSON.stringify({ openapi: "3.0.0", paths: {} });
   const fetcher: Fetcher = async (): Promise<HttpResponse> => ({
     ok: true,
@@ -48,7 +46,6 @@ test("resolveSpec uses spec URL directly when JSON returned", async () => {
 
 // E2: a UTF-8 BOM before the JSON must not break parsing
 test("resolveSpec accepts JSON with a UTF-8 BOM", async () => {
-  clearCache();
   const fetcher: Fetcher = async (url) =>
     url === "https://bom.example.com/v3/api-docs"
       ? { ok: true, status: 200, contentType: "application/json", body: '﻿{"openapi":"3.0.0","paths":{}}' }

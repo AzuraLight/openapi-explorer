@@ -1,5 +1,4 @@
-// Spec → structuring
-import { resolveRef, getSchemas } from "./specLoader";
+import { resolveRef } from "./specLoader";
 import type {
   OpenApiSpec,
   Schema,
@@ -8,7 +7,6 @@ import type {
   ResponseObject,
   EndpointSummary,
   EndpointDetail,
-  ModelDetail,
 } from "../types";
 
 const HTTP_METHODS = ["get", "post", "put", "patch", "delete", "head", "options"];
@@ -95,35 +93,6 @@ export function effectiveParameters(spec: OpenApiSpec, path: string, op: Operati
   return [...merged.values()];
 }
 
-// Swagger 2 has no requestBody: `in: body` is the body; `in: formData` params form one
-// (multipart if consumes says so or a param is a file, else urlencoded).
-function swagger2RequestBody(
-  spec: OpenApiSpec,
-  op: Operation,
-  params: Parameter[]
-): EndpointDetail["requestBody"] {
-  const consumes = op.consumes || spec.consumes || [];
-  const body = params.find((p) => p.in === "body");
-  if (body) {
-    return {
-      contentType: consumes[0] || "application/json",
-      schema: shortType(body.schema),
-      required: !!body.required,
-    };
-  }
-  const form = params.filter((p) => p.in === "formData");
-  if (!form.length) return null;
-  const multipart = consumes.includes("multipart/form-data") || form.some((p) => p.type === "file");
-  const properties: Record<string, Schema> = {};
-  for (const p of form)
-    properties[p.name || ""] = { type: p.type, format: p.format, items: p.items, enum: p.enum };
-  return {
-    contentType: multipart ? "multipart/form-data" : "application/x-www-form-urlencoded",
-    schema: shortType({ type: "object", properties }),
-    required: form.some((p) => p.required),
-  };
-}
-
 // Response schema: OpenAPI 3 `content[mime].schema` (first media type), Swagger 2 `schema`.
 function responseSchema(r: ResponseObject): Schema | undefined {
   if (r.schema) return r.schema;
@@ -141,8 +110,7 @@ export function successResponseSchema(spec: OpenApiSpec, op: Operation | undefin
 export function endpointDetail(spec: OpenApiSpec, path: string, method: string): EndpointDetail | null {
   const op = spec.paths?.[path]?.[method.toLowerCase()] as Operation | undefined;
   if (!op) return null;
-  const all = effectiveParameters(spec, path, op);
-  const parameters = all
+  const parameters = effectiveParameters(spec, path, op)
     .filter((p) => p.in !== "body" && p.in !== "formData")
     .map((p) => ({
       name: p.name || "",
@@ -151,51 +119,5 @@ export function endpointDetail(spec: OpenApiSpec, path: string, method: string):
       type: shortType(p.schema || (p as Schema)),
       description: p.description || "",
     }));
-  let requestBody: EndpointDetail["requestBody"] = null;
-  if (op.requestBody) {
-    const rb = deref(spec, op.requestBody as typeof op.requestBody & { $ref?: string });
-    const content = rb.content || {};
-    const mime = Object.keys(content)[0];
-    requestBody = {
-      contentType: mime,
-      schema: shortType(content[mime]?.schema),
-      required: !!rb.required,
-    };
-  } else if (spec.swagger) {
-    requestBody = swagger2RequestBody(spec, op, all);
-  }
-  const responses = Object.entries(op.responses || {}).map(([code, r]) => {
-    const resp = deref(spec, r as ResponseObject);
-    const schema = responseSchema(resp);
-    return {
-      status: code,
-      description: resp.description || "",
-      schema: schema ? shortType(schema) : "",
-    };
-  });
-  return {
-    method: method.toUpperCase(),
-    path,
-    tag: (op.tags || [])[0] || "",
-    summary: op.summary || "",
-    description: op.description || "",
-    parameters,
-    requestBody,
-    responses,
-  };
-}
-
-export function modelDetail(spec: OpenApiSpec, name: string): ModelDetail | null {
-  const schema = getSchemas(spec)[name];
-  if (!schema) return null;
-  const props = schema.properties || {};
-  const required = new Set(schema.required || []);
-  const fields = Object.entries(props).map(([k, v]) => ({
-    name: k,
-    type: shortType(v),
-    required: required.has(k),
-    description: v.description || "",
-    example: v.example,
-  }));
-  return { name, description: schema.description || "", fields };
+  return { method: method.toUpperCase(), path, summary: op.summary || "", parameters };
 }

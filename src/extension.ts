@@ -3,25 +3,21 @@ import { specEntries } from "./apis/registry";
 import { migrateLegacyToken } from "./auth/credentials";
 import { copyForNode } from "./codegen/copyCode";
 import { clearHttpCaches } from "./network/http";
-import { buildHttpOptions } from "./network/httpOptions";
 import { searchEndpoints } from "./search/searchEndpoints";
+import { addSpecFile } from "./settings/addSpecFile";
 import { createApiSettings } from "./settings/apiSettings";
-import { clearCache } from "./spec/specLoader";
-import { ensureSpec, specCache } from "./spec/specStore";
+import { specCache } from "./spec/specStore";
 import { watchSpecFiles } from "./spec/specWatcher";
-import { openOperation } from "./swaggerUi/openOperation";
-import { openSwaggerUi } from "./swaggerUi/swaggerUi";
+import { openOperation, openSpec, redrawShown } from "./swaggerUi/openOperation";
 import { SwaggerTreeProvider, type Node } from "./tree/apiTree";
 import { pickSpecUrl } from "./tree/pickSpecUrl";
 
-// ---------------- Activation ----------------
 export function activate(context: vscode.ExtensionContext): void {
   const provider = new SwaggerTreeProvider(context);
   const treeView = vscode.window.createTreeView("swaggerExplorer", { treeDataProvider: provider });
   // Everything (Refresh, connection settings changed): specs, HTTP agents and CA files.
   const resetCaches = () => {
     specCache.clear();
-    clearCache();
     clearHttpCaches();
     provider.refresh();
   };
@@ -29,18 +25,16 @@ export function activate(context: vscode.ExtensionContext): void {
   // loaded specs. A springdoc API also forgets its groups.
   const forgetApis = (urls: string[]) => {
     for (const url of urls) {
-      const r = specCache.get(url);
-      for (const g of r?.groups || []) {
-        specCache.delete(g.url);
-        clearCache(g.url);
-      }
+      for (const g of specCache.get(url)?.groups || []) specCache.delete(g.url);
       specCache.delete(url);
-      clearCache(url);
     }
     provider.refresh();
   };
-  const releaseWatchers = watchSpecFiles(context, forgetApis);
-  const { openSettings, addSpecFile, addApi, apiNodeOf, apiSettings, removeApi } = createApiSettings({
+  const releaseWatchers = watchSpecFiles(context, (urls) => {
+    forgetApis(urls);
+    void redrawShown(context, urls);
+  });
+  const { openSettings, addApi, apiNodeOf, apiSettings, removeApi } = createApiSettings({
     context,
     provider,
     treeView,
@@ -52,7 +46,9 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     treeView,
     vscode.commands.registerCommand("swaggerViewer.addApi", () => addApi()),
-    vscode.commands.registerCommand("swaggerViewer.addSpecFile", (uri?: vscode.Uri) => addSpecFile(uri)),
+    vscode.commands.registerCommand("swaggerViewer.addSpecFile", (uri?: vscode.Uri) =>
+      addSpecFile({ context, provider, treeView, forgetApis }, uri)
+    ),
     vscode.commands.registerCommand("swaggerViewer.apiSettings", (arg?: Node) => apiSettings(arg)),
     vscode.commands.registerCommand("swaggerViewer.renameApi", (arg?: Node) => apiSettings(arg, "name")),
     vscode.commands.registerCommand("swaggerViewer.removeApi", (arg?: Node) => removeApi(arg)),
@@ -88,16 +84,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
     vscode.commands.registerCommand("swaggerViewer.openSwaggerUI", async (arg?: Node) => {
       const url = await pickSpecUrl(arg);
-      if (!url) return;
-      try {
-        const res = await ensureSpec(context, url);
-        const httpOptions = () => buildHttpOptions(context, res.specUrl);
-        openSwaggerUi(context, res.spec, res.spec.info?.title || "Swagger UI", res.specUrl, httpOptions);
-      } catch (e: any) {
-        vscode.window.showErrorMessage(
-          vscode.l10n.t("Failed to open Swagger UI: {0}", e?.message ?? String(e))
-        );
-      }
+      if (url) await openSpec(context, url);
     }),
 
     vscode.commands.registerCommand("swaggerViewer.search", () => searchEndpoints(context)),

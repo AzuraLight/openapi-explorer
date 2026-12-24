@@ -1,12 +1,12 @@
 // Connection settings (proxy / CA / strictSSL) and credentials → options for the network layer.
 import * as vscode from "vscode";
-import { buildHeaders, type BasicCredential } from "../auth/credentials";
+import { buildHeaders, type Credentials } from "../auth/credentials";
 import type { HttpOptions } from "./http";
 
 export async function buildHttpOptions(
   context: vscode.ExtensionContext,
-  targetUrl?: string,
-  override?: { token?: string; basic?: BasicCredential }
+  targetUrl: string,
+  override?: Credentials
 ): Promise<HttpOptions> {
   const cfg = vscode.workspace.getConfiguration("swaggerViewer");
   const vscodeProxy = vscode.workspace.getConfiguration("http").get<string>("proxy") || "";

@@ -84,8 +84,9 @@ marker (and the saved username) on APIs that have credentials.
 - Upgrading from 1.1.0 or earlier: the old global token is moved to your registered host if there is
   exactly one. With several hosts you are asked which host(s) it belongs to, and it is not sent until
   you choose.
-- An `Authorization` header you put in `swaggerViewer.headers` is sent to **every** host. Prefer the
-  per-host token command for credentials.
+- An `Authorization` or `Cookie` header you put in `swaggerViewer.headers` is sent with spec requests to
+  **every** host. It is dropped for Try it out calls to another origin and on cross-origin
+  redirects. Prefer the per-host token command for credentials.
 - Other headers in `swaggerViewer.headers` (e.g. `X-Api-Key`) are also sent to **every** host, including API
   servers on another origin and cross-origin redirect targets.
 - `Authorization` / `Cookie` are **dropped on cross-origin redirects**. In Try it out, the stored token or
@@ -115,13 +116,14 @@ openapi-explorer/
 ├─ src/
 │  ├─ extension.ts    # activation, commands
 │  ├─ types.ts        # OpenAPI + structured types
-│  ├─ apis/           # registered APIs (settings read / write)
+│  ├─ apis/           # registered APIs (settings read / write), URL helpers
 │  ├─ auth/           # per-host credentials (SecretStorage)
 │  ├─ network/        # proxy / private CA / strictSSL / headers
 │  ├─ spec/           # UI URL → real spec discovery + cache, local files, structuring
 │  ├─ tree/           # sidebar tree
 │  ├─ swaggerUi/      # embedded Swagger UI webview + proxied "Try it out"
 │  ├─ settings/       # API settings tab, add / remove API
+│  ├─ webview/        # shared by the webview pages (CSP nonce)
 │  ├─ search/         # endpoint search
 │  ├─ codegen/        # TS type / client / cURL generation
 │  └─ */*.test.ts     # unit tests

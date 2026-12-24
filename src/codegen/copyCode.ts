@@ -1,8 +1,6 @@
-// ---------------- Code generation (tree right-click) ----------------
 import * as vscode from "vscode";
 import { endpointDetail } from "../spec/model";
-import type { ResolveResult } from "../spec/specLoader";
-import { ensureSpec } from "../spec/specStore";
+import { loadSpecOrReport } from "../spec/specStore";
 import type { Node } from "../tree/apiTree";
 import { genAxiosClient, genFetchClient } from "./genClient";
 import { genCurl } from "./genCurl";
@@ -14,13 +12,8 @@ export async function copyForNode(
   kind: "ts" | "fetch" | "axios" | "curl"
 ): Promise<void> {
   if (!node?._specUrl) return;
-  let res: ResolveResult;
-  try {
-    res = await ensureSpec(context, node._specUrl);
-  } catch (e: any) {
-    vscode.window.showErrorMessage(vscode.l10n.t("Failed to load spec: {0}", e?.message ?? String(e)));
-    return;
-  }
+  const res = await loadSpecOrReport(context, node._specUrl);
+  if (!res) return;
   const spec = res.spec;
   let text = "";
   let label = "";

@@ -1,4 +1,3 @@
-// ---- Client function generation (fetch / axios) ----
 import { effectiveParameters, operationOf, successResponseSchema } from "../spec/model";
 import { resolveBaseUrl } from "../spec/servers";
 import type { OpenApiSpec, Parameter, EndpointDetail } from "../types";

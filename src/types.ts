@@ -7,7 +7,6 @@ export interface OpenApiSpec {
   host?: string; // Swagger 2
   schemes?: string[]; // Swagger 2
   consumes?: string[]; // Swagger 2 (global)
-  produces?: string[]; // Swagger 2 (global)
   servers?: { url?: string; variables?: Record<string, { default?: string }> }[]; // OpenAPI 3
   // Path Item: operations by method, plus path-level `parameters` (and summary/description/servers).
   paths?: Record<string, Record<string, any>>;
@@ -23,7 +22,6 @@ export interface Operation {
   operationId?: string;
   parameters?: Parameter[];
   consumes?: string[]; // Swagger 2
-  produces?: string[]; // Swagger 2
   requestBody?: { required?: boolean; content?: Record<string, MediaType> };
   responses?: Record<string, ResponseObject>;
   [k: string]: unknown;
@@ -42,7 +40,7 @@ export interface Parameter {
   enum?: unknown[];
 }
 
-export interface MediaType {
+interface MediaType {
   schema?: Schema;
 }
 
@@ -87,7 +85,7 @@ export interface EndpointSummary {
   operationId?: string;
 }
 
-export interface ParamDetail {
+interface ParamDetail {
   name: string;
   in: string;
   required: boolean;
@@ -98,24 +96,6 @@ export interface ParamDetail {
 export interface EndpointDetail {
   method: string;
   path: string;
-  tag: string;
   summary: string;
-  description: string;
-  parameters: ParamDetail[];
-  requestBody: { contentType?: string; schema: string; required: boolean } | null;
-  responses: { status: string; description: string; schema: string }[];
-}
-
-export interface FieldDetail {
-  name: string;
-  type: string;
-  required: boolean;
-  description: string;
-  example?: unknown;
-}
-
-export interface ModelDetail {
-  name: string;
-  description: string;
-  fields: FieldDetail[];
+  parameters: ParamDetail[]; // without the Swagger 2 body / formData ones (see requestBodyOf)
 }

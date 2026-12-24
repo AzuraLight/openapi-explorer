@@ -1,10 +1,12 @@
 // 1.2.0 — spec reading. Each test cites the rule it checks.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resolveSpec, candidateUrls, clearCache } from "./specLoader";
+import { resolveSpec, candidateUrls } from "./specLoader";
 import { genFetchClient } from "../codegen/genClient";
+import { genCurl } from "../codegen/genCurl";
 import { genTsForEndpoint } from "../codegen/genTypes";
-import { endpointDetail, listEndpoints } from "./model";
+import { requestBodyOf } from "../codegen/requestBody";
+import { deref, endpointDetail, listEndpoints } from "./model";
 import { resolveBaseUrl } from "./servers";
 import type { Fetcher, OpenApiSpec } from "../types";
 
@@ -21,7 +23,6 @@ const fetcherOf =
 // ---------------- YAML is not read ----------------
 
 test("a YAML spec is not read (JSON only)", async () => {
-  clearCache();
   await assert.rejects(
     resolveSpec("https://y.example.com/openapi.yaml", {
       fetcher: fetcherOf({
@@ -40,7 +41,6 @@ test("candidate URLs contain no YAML paths", () => {
 });
 
 test("an HTML page that is not a spec is not mistaken for a spec", async () => {
-  clearCache();
   await assert.rejects(
     resolveSpec("https://h.example.com/", {
       fetcher: fetcherOf({
@@ -56,7 +56,6 @@ test("an HTML page that is not a spec is not mistaken for a spec", async () => {
 const springdocUi = "<html><div id=swagger-ui></div><script src=./swagger-initializer.js></script></html>";
 
 test("E3: springdoc swagger-config with urls[] → groups, primary group loaded", async () => {
-  clearCache();
   const r = await resolveSpec("https://s.example.com/swagger-ui/index.html", {
     fetcher: fetcherOf({
       "https://s.example.com/swagger-ui/index.html": { type: "text/html", body: springdocUi },
@@ -86,7 +85,6 @@ test("E3: springdoc swagger-config with urls[] → groups, primary group loaded"
 });
 
 test("E3: groups are found even when a default /v3/api-docs also exists", async () => {
-  clearCache();
   const r = await resolveSpec("https://s.example.com/swagger-ui/index.html", {
     fetcher: fetcherOf({
       "https://s.example.com/swagger-ui/index.html": { type: "text/html", body: springdocUi },
@@ -112,7 +110,6 @@ test("E3: groups are found even when a default /v3/api-docs also exists", async 
 });
 
 test("a direct spec URL does not trigger group discovery", async () => {
-  clearCache();
   const r = await resolveSpec("https://s.example.com/v3/api-docs/a", {
     fetcher: fetcherOf({
       "https://s.example.com/v3/api-docs/a": { body: JSON.stringify({ openapi: "3.0.1", paths: {} }) },
@@ -183,15 +180,24 @@ const s2: OpenApiSpec = {
 
 test("E12: Swagger 2 `in: body` becomes the request body (content type from consumes)", () => {
   const d = endpointDetail(s2, "/pets", "POST")!;
-  assert.deepEqual(d.requestBody, { contentType: "application/json", schema: "Pet", required: true });
+  assert.deepEqual(requestBodyOf(s2, d), {
+    contentType: "application/json",
+    schema: { $ref: "#/definitions/Pet" },
+  });
   assert.equal(d.parameters.length, 0, "the body parameter is not listed as a parameter");
+  assert.match(
+    genCurl(s2, d, "https://x.test/docs"),
+    /-H 'Content-Type: application\/json' \\\n {2}-d '\{ \/\* Pet \*\/ \}'/
+  );
 });
 
 test("E13: Swagger 2 `in: formData` becomes a form request body (content type from the operation's consumes)", () => {
   const d = endpointDetail(s2, "/pets/{id}/photo", "POST")!;
-  assert.equal(d.requestBody?.contentType, "multipart/form-data");
-  assert.equal(d.requestBody?.schema, "{ file: file; note: string }");
-  assert.equal(d.requestBody?.required, true);
+  const body = requestBodyOf(s2, d)!;
+  assert.equal(body.contentType, "multipart/form-data");
+  assert.deepEqual(body.schema?.properties?.file, { type: "string", format: "binary" });
+  assert.equal(body.schema?.properties?.note.type, "string");
+  assert.deepEqual(body.schema?.required, ["file"]);
   assert.deepEqual(
     d.parameters.map((p) => `${p.in}:${p.name}:${p.type}`),
     ["path:id:integer"]
@@ -200,7 +206,6 @@ test("E13: Swagger 2 `in: formData` becomes a form request body (content type fr
 
 test("E14: Swagger 2 `responses.*.schema` is the response type", () => {
   const d = endpointDetail(s2, "/pets", "POST")!;
-  assert.equal(d.responses[0].schema, "Pet");
   assert.match(genTsForEndpoint(s2, d), /type Response = Pet;/);
 });
 
@@ -257,7 +262,6 @@ test("generated client uses the resolved base URL (relative servers kept)", () =
 // ---------------- OAS 3.1 shape ----------------
 
 test("OAS 3.1 document without paths (components/webhooks only) loads", async () => {
-  clearCache();
   const doc = {
     openapi: "3.1.0",
     info: { title: "Hooks", version: "1" },
@@ -287,7 +291,7 @@ test("$ref summary/description override the referenced object's (OAS 3.1 Referen
   } as any;
   const d = endpointDetail(spec, "/x", "GET")!;
   assert.equal(d.parameters[0].description, "overridden");
-  assert.equal(d.responses[0].description, "custom ok");
+  assert.equal(deref(spec, spec.paths["/x"].get.responses["200"]).description, "custom ok");
 });
 
 test("Swagger UI servers: relative → absolute, {variables} kept for Swagger UI's own picker", async () => {
@@ -311,7 +315,6 @@ test("Swagger UI servers: relative → absolute, {variables} kept for Swagger UI
 });
 
 test("a login-protected URL reports 'Login required' instead of falling back to another spec on the host", async () => {
-  clearCache();
   await assert.rejects(
     resolveSpec("https://l.example.com/secured/v3/api-docs", {
       fetcher: fetcherOf({
@@ -326,7 +329,6 @@ test("a login-protected URL reports 'Login required' instead of falling back to 
 });
 
 test("Login required message points to the API settings (not a removed command)", async () => {
-  clearCache();
   await assert.rejects(
     resolveSpec("https://l2.example.com/v3/api-docs", {
       fetcher: fetcherOf({ "https://l2.example.com/v3/api-docs": { status: 401, body: "" } }),
@@ -342,7 +344,6 @@ const JSONSPEC = (t: string) =>
   JSON.stringify({ openapi: "3.0.0", info: { title: t, version: "1" }, paths: {} });
 
 test("a YAML spec URL fails with a message naming YAML — it does not fall back to another spec on the host", async () => {
-  clearCache();
   await assert.rejects(
     resolveSpec("https://a.example.com/openapi.yaml", {
       fetcher: fetcherOf({
@@ -355,7 +356,6 @@ test("a YAML spec URL fails with a message naming YAML — it does not fall back
 });
 
 test("YAML is recognized without a yaml content type (text/plain body starting with openapi:)", async () => {
-  clearCache();
   await assert.rejects(
     resolveSpec("https://a.example.com/spec", {
       fetcher: fetcherOf({ "https://a.example.com/spec": { type: "text/plain", body: YAML } }),
@@ -365,7 +365,6 @@ test("YAML is recognized without a yaml content type (text/plain body starting w
 });
 
 test("a Swagger UI page whose spec is YAML fails with the YAML message", async () => {
-  clearCache();
   await assert.rejects(
     resolveSpec("https://a.example.com/docs", {
       fetcher: fetcherOf({
@@ -381,7 +380,6 @@ test("a Swagger UI page whose spec is YAML fails with the YAML message", async (
 });
 
 test("springdoc: a YAML primary group does not hide the JSON groups", async () => {
-  clearCache();
   const r = await resolveSpec("https://g.example.com/swagger-ui/index.html", {
     fetcher: fetcherOf({
       "https://g.example.com/swagger-ui/index.html": { type: "text/html", body: "<html></html>" },

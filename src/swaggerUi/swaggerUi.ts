@@ -3,10 +3,11 @@
 // and "Try it out" calls proxy the webview's fetch through the extension (node) to bypass CORS
 // (the webview origin is vscode-webview://, so cross-origin fetch is blocked by CORS and yields "Failed to fetch").
 import * as vscode from "vscode";
-import { randomBytes } from "node:crypto";
+import { originOf } from "../apis/url";
 import { request as httpRequest, stripSensitiveHeaders, type HttpOptions } from "../network/http";
 import { absoluteServerTemplate } from "../spec/servers";
 import type { OpenApiSpec } from "../types";
+import { makeNonce } from "../webview/nonce";
 
 export type FocusTarget =
   | { kind: "operation"; tag: string; operationId?: string; method: string; path: string }
@@ -35,7 +36,7 @@ export function openSwaggerUi(
 ): void {
   currentHttpOptions = httpOptions;
   const specWithServers = ensureServers(spec, baseUrl);
-  const base = originOf(baseUrl);
+  const base = originOf(baseUrl) ?? baseUrl;
   const mediaRoot = vscode.Uri.joinPath(context.extensionUri, "media", "swagger-ui");
 
   const isNew = !panel;
@@ -91,7 +92,7 @@ async function handleMessage(msg: any): Promise<void> {
     // Stored/configured Authorization and cookies are only sent to the spec's origin (prevents credential leakage
     // to other hosts). What the user entered in Swagger UI goes to the API server as is, like Swagger UI itself
     // (https://github.com/swagger-api/swagger-js/blob/master/src/execute/oas3/build-request.js).
-    const sameOrigin = originOf(url) === currentBase;
+    const sameOrigin = (originOf(url) ?? url) === currentBase;
     const httpOptions = await currentHttpOptions();
     const baseHeaders = sameOrigin ? httpOptions.headers : stripSensitiveHeaders(httpOptions.headers);
     const result = await httpRequest(
@@ -115,14 +116,6 @@ async function handleMessage(msg: any): Promise<void> {
     });
   } catch (e: any) {
     panel.webview.postMessage({ type: "swaggerFetchResult", id, error: e?.message ?? String(e) });
-  }
-}
-
-function originOf(url: string): string {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return url;
   }
 }
 
@@ -326,10 +319,4 @@ function render(
   </script>
 </body>
 </html>`;
-}
-
-function makeNonce(): string {
-  return randomBytes(16)
-    .toString("base64")
-    .replace(/[^A-Za-z0-9]/g, "");
 }

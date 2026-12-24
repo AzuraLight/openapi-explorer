@@ -1,6 +1,6 @@
-// ---------------- Tree ----------------
 import * as vscode from "vscode";
-import { getSpecConfigs, hostOf, type SpecConfig } from "../apis/registry";
+import { specEntries, type SpecConfig } from "../apis/registry";
+import { hostOf } from "../apis/url";
 import { readBasicAuthMap, readTokenMap } from "../auth/credentials";
 import { groupByTag } from "../spec/model";
 import { getSchemas, type ResolveResult } from "../spec/specLoader";
@@ -43,7 +43,7 @@ export class SwaggerTreeProvider implements vscode.TreeDataProvider<Node> {
   }
 
   async getChildren(element?: Node): Promise<Node[]> {
-    const configs = getSpecConfigs();
+    const configs = specEntries();
     if (!element) {
       const pending = this.pending().map((key) => {
         const n: Node = new vscode.TreeItem(vscode.l10n.t("New API"), vscode.TreeItemCollapsibleState.None);
@@ -77,8 +77,7 @@ export class SwaggerTreeProvider implements vscode.TreeDataProvider<Node> {
       if (cred) parts.push(`🔑 ${cred.username}`);
       n.description = parts.join(" · ") || undefined;
       n.iconPath = new vscode.ThemeIcon("server");
-      // "spec" + flags; package.json menus match with `viewItem =~ /^spec/`, `/:token/`, `/:basic/`.
-      n.contextValue = `spec${hasToken ? ":token" : ""}${cred ? ":basic" : ""}`;
+      n.contextValue = "spec"; // package.json menus: viewItem =~ /^spec/
       const tip = [c.url];
       if (hasToken) tip.push("Bearer token");
       if (cred) tip.push(`Basic auth: ${cred.username}`);
@@ -101,13 +100,7 @@ export class SwaggerTreeProvider implements vscode.TreeDataProvider<Node> {
       res = await ensureSpec(this.context, url);
     } catch (e: any) {
       console.error("[openapi-explorer] failed to load spec", url, e);
-      const it: Node = new vscode.TreeItem(
-        vscode.l10n.t("Failed to load"),
-        vscode.TreeItemCollapsibleState.None
-      );
-      it.tooltip = e?.message ?? String(e);
-      it.iconPath = new vscode.ThemeIcon("error");
-      return [it];
+      return [failedNode(e)];
     }
     const spec = res.spec;
 
@@ -158,13 +151,7 @@ export class SwaggerTreeProvider implements vscode.TreeDataProvider<Node> {
     try {
       res = await ensureSpec(this.context, url);
     } catch (e: any) {
-      const it: Node = new vscode.TreeItem(
-        vscode.l10n.t("Failed to load"),
-        vscode.TreeItemCollapsibleState.None
-      );
-      it.tooltip = e?.message ?? String(e);
-      it.iconPath = new vscode.ThemeIcon("error");
-      return [it];
+      return [failedNode(e)];
     }
     // springdoc groups: one node per group; each group node is itself a spec node for its own URL.
     if (res.groups && res.groups.length > 1) {
@@ -200,6 +187,23 @@ export class SwaggerTreeProvider implements vscode.TreeDataProvider<Node> {
     }
     return nodes;
   }
+}
+
+// Select and expand the node of the registered API whose URL matches.
+export async function revealApi(
+  provider: SwaggerTreeProvider,
+  treeView: vscode.TreeView<Node>,
+  matches: (url: string) => boolean
+): Promise<void> {
+  const node = (await provider.getChildren()).find((n) => n._apiRoot && n._specUrl && matches(n._specUrl));
+  if (node) await treeView.reveal(node, { select: true, focus: false, expand: true });
+}
+
+function failedNode(e: any): Node {
+  const it: Node = new vscode.TreeItem(vscode.l10n.t("Failed to load"), vscode.TreeItemCollapsibleState.None);
+  it.tooltip = e?.message ?? String(e);
+  it.iconPath = new vscode.ThemeIcon("error");
+  return it;
 }
 
 function methodIcon(method: string): vscode.ThemeIcon {

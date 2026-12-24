@@ -1,25 +1,20 @@
-// Swagger/OpenAPI spec loader
 // Even given a UI page (HTML) URL, it auto-discovers the actual spec (JSON),
 // including springdoc's grouped specs (swagger-config `urls`).
 // Takes an injected fetcher to decouple from vscode/network → unit testable.
-import { isFileUrl } from "./fileFetcher";
+import { isFileUrl } from "../apis/url";
 import type { Fetcher, OpenApiSpec, Schema } from "../types";
 
-export interface SpecGroup {
+interface SpecGroup {
   name: string;
   url: string; // absolute
 }
-
-const SPEC_CACHE = new Map<string, { spec: OpenApiSpec; fetchedAt: number }>();
-const URL_RESOLVE_CACHE = new Map<string, { specUrl: string; groups?: SpecGroup[] }>();
-const CACHE_TTL_MS = 5 * 60 * 1000;
 
 const isPetstore = (u: string): boolean => /petstore\.swagger\.io/.test(u);
 const looksLikeSpec = (obj: any): boolean =>
   !!obj && typeof obj === "object" && !Array.isArray(obj) && !!(obj.openapi || obj.swagger || obj.paths);
 
 // JSON only (any content type).
-export function tryParse(body: string): OpenApiSpec | null {
+function tryParse(body: string): OpenApiSpec | null {
   // trimStart also drops a UTF-8 BOM (U+FEFF), which JSON.parse would otherwise reject.
   const trimmed = body.trimStart();
   if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return null;
@@ -49,6 +44,14 @@ const yamlError = (url: string, tried: string[]) =>
   new Error(
     `YAML specs are not supported (since 1.3.0). Use the spec's JSON URL instead — e.g. springdoc /v3/api-docs, NestJS /{path}-json: ${url}\nTried: ${tried.join(", ")}`
   );
+
+export class LoginRequiredError extends Error {
+  constructor(status: number, tried: string[]) {
+    super(
+      `Login required (HTTP ${status}). Add a Bearer token or username & password in the API's settings (right-click the API → API Settings).\nTried: ${tried.join(", ")}`
+    );
+  }
+}
 
 export function candidateUrls(inputUrl: string): string[] {
   const cands = [inputUrl];
@@ -95,15 +98,8 @@ function extractSpecUrlFromHtml(html: string, baseUrl: string): string[] {
 export interface ResolveResult {
   specUrl: string;
   spec: OpenApiSpec;
-  cached: boolean;
-  tried?: string[];
   // springdoc groups (swagger-config `urls`); `spec` is the primary group's spec.
   groups?: SpecGroup[];
-}
-
-export interface ResolveOptions {
-  force?: boolean;
-  fetcher: Fetcher;
 }
 
 // springdoc's Swagger UI reads its groups from springdoc.swagger-ui.configUrl,
@@ -150,17 +146,11 @@ function readSwaggerConfig(body: string, configUrl: string): SwaggerConfig | nul
   return single ? { primary: single } : null;
 }
 
-export async function resolveSpec(inputUrl: string, opts: ResolveOptions): Promise<ResolveResult> {
+export async function resolveSpec(
+  inputUrl: string,
+  { fetcher }: { fetcher: Fetcher }
+): Promise<ResolveResult> {
   if (!inputUrl) throw new Error("Swagger URL is empty.");
-  const { fetcher, force = false } = opts;
-
-  const resolved = URL_RESOLVE_CACHE.get(inputUrl);
-  if (resolved && !force) {
-    const c = SPEC_CACHE.get(resolved.specUrl);
-    if (c && Date.now() - c.fetchedAt < CACHE_TTL_MS) {
-      return { specUrl: resolved.specUrl, spec: c.spec, cached: true, groups: resolved.groups };
-    }
-  }
 
   // A local file is the spec itself: no UI-page or well-known-path discovery.
   if (isFileUrl(inputUrl)) {
@@ -176,7 +166,7 @@ export async function resolveSpec(inputUrl: string, opts: ResolveOptions): Promi
       throw new Error(`Cannot read ${inputUrl} (${why}).`);
     }
     const parsed = tryParse(r.body);
-    if (parsed) return cacheAndReturn(inputUrl, inputUrl, parsed, tried1);
+    if (parsed) return { specUrl: inputUrl, spec: parsed };
     if (isYamlResponse(inputUrl, r)) throw yamlError(inputUrl, tried1);
     throw new Error(`Not an OpenAPI/Swagger JSON document: ${inputUrl}`);
   }
@@ -190,16 +180,11 @@ export async function resolveSpec(inputUrl: string, opts: ResolveOptions): Promi
   // 1) The URL itself is a spec → use it as is (no group discovery).
   const first = await fetcher(inputUrl);
   tried.push(`${inputUrl} → ${first.status}`);
-  noteAuth(first.status);
   // The URL itself needs a login: say so rather than falling back to some other spec on the host.
-  if (first.status === 401 || first.status === 403) {
-    throw new Error(
-      `Login required (HTTP ${first.status}). Add a Bearer token or username & password in the API's settings (right-click the API → API Settings).\nTried: ${tried.join(", ")}`
-    );
-  }
+  if (first.status === 401 || first.status === 403) throw new LoginRequiredError(first.status, tried);
   if (first.ok) {
     const parsed = tryParse(first.body);
-    if (parsed) return cacheAndReturn(inputUrl, inputUrl, parsed, tried);
+    if (parsed) return { specUrl: inputUrl, spec: parsed };
     // The URL is a YAML spec: say so — never fall back to some other spec on the host.
     if (isYamlResponse(inputUrl, first)) throw yamlError(inputUrl, tried);
     // 2) A Swagger UI page that names its spec URL inline.
@@ -209,7 +194,7 @@ export async function resolveSpec(inputUrl: string, opts: ResolveOptions): Promi
         const r = await fetcher(su);
         tried.push(`${su} → ${r.status}`);
         const p = r.ok ? tryParse(r.body) : null;
-        if (p) return cacheAndReturn(inputUrl, su, p, tried);
+        if (p) return { specUrl: su, spec: p };
         if (r.ok && !yamlUrl && isYamlResponse(su, r)) yamlUrl = su;
       }
       if (yamlUrl) throw yamlError(yamlUrl, tried);
@@ -233,7 +218,7 @@ export async function resolveSpec(inputUrl: string, opts: ResolveOptions): Promi
         tried.push(`${url} → ${s.status}`);
         noteAuth(s.status);
         const p = s.ok ? tryParse(s.body) : null;
-        if (p) return cacheAndReturn(inputUrl, url, p, tried, cfg.groups);
+        if (p) return { specUrl: url, spec: p, groups: cfg.groups };
         if (s.ok && isYamlResponse(url, s)) {
           if (!yamlUrl) yamlUrl = url;
           continue;
@@ -251,39 +236,10 @@ export async function resolveSpec(inputUrl: string, opts: ResolveOptions): Promi
     tried.push(`${cand} → ${r.status}`);
     noteAuth(r.status);
     const p = r.ok ? tryParse(r.body) : null;
-    if (p) return cacheAndReturn(inputUrl, cand, p, tried);
+    if (p) return { specUrl: cand, spec: p };
   }
-  if (authStatus) {
-    throw new Error(
-      `Login required (HTTP ${authStatus}). Add a Bearer token or username & password in the API's settings (right-click the API → API Settings).\nTried: ${tried.join(", ")}`
-    );
-  }
+  if (authStatus) throw new LoginRequiredError(authStatus, tried);
   throw new Error(`OpenAPI spec not found.\nTried: ${tried.join(", ")}`);
-}
-
-function cacheAndReturn(
-  inputUrl: string,
-  specUrl: string,
-  spec: OpenApiSpec,
-  tried: string[],
-  groups?: SpecGroup[]
-): ResolveResult {
-  SPEC_CACHE.set(specUrl, { spec, fetchedAt: Date.now() });
-  URL_RESOLVE_CACHE.set(inputUrl, { specUrl, groups });
-  return { specUrl, spec, cached: false, tried, groups };
-}
-
-// Without a URL: everything. With one: that input URL and the spec it resolved to.
-export function clearCache(url?: string): void {
-  if (url === undefined) {
-    SPEC_CACHE.clear();
-    URL_RESOLVE_CACHE.clear();
-    return;
-  }
-  const r = URL_RESOLVE_CACHE.get(url);
-  URL_RESOLVE_CACHE.delete(url);
-  SPEC_CACHE.delete(url);
-  if (r) SPEC_CACHE.delete(r.specUrl);
 }
 
 export function resolveRef(spec: OpenApiSpec, ref: string): unknown {

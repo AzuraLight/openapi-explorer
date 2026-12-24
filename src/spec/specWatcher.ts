@@ -1,43 +1,26 @@
-// Local spec files: reload an API when its file changes.
 import * as vscode from "vscode";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { specEntries } from "../apis/registry";
-import { buildHttpOptions } from "../network/httpOptions";
-import { openSwaggerUi, shownSpecUrl } from "../swaggerUi/swaggerUi";
-import { isFileUrl } from "./fileFetcher";
-import { ensureSpec, setOnSpecLoaded } from "./specStore";
+import { isFileUrl } from "../apis/url";
+import { setOnSpecLoaded } from "./specStore";
 
-// Returns releaseWatchers.
+// Watches the file of each loaded local-file API and reports the changed APIs. Returns releaseWatchers.
 export function watchSpecFiles(
   context: vscode.ExtensionContext,
-  forgetApis: (urls: string[]) => void
+  onChanged: (urls: string[]) => void
 ): () => void {
-  // ---- local spec files: watch the file of each loaded file API ----
-  // A change reloads that API and redraws the Swagger UI if it shows it. One save often fires several
-  // events: they are handled once. Watching outside the workspace needs a RelativePattern with a base
-  // folder (https://code.visualstudio.com/api/references/vscode-api#workspace.createFileSystemWatcher).
+  // One save often fires several events: they are reported once. Watching outside the workspace needs a
+  // RelativePattern with a base folder
+  // (https://code.visualstudio.com/api/references/vscode-api#workspace.createFileSystemWatcher).
   const watchers = new Map<string, vscode.FileSystemWatcher>();
   const changed = new Set<string>();
   let changeTimer: ReturnType<typeof setTimeout> | undefined;
-  const reloadChanged = async () => {
+  const reportChanged = () => {
     changeTimer = undefined;
     const urls = [...changed];
     changed.clear();
-    forgetApis(urls);
-    const shown = shownSpecUrl();
-    if (!urls.includes(shown)) return;
-    try {
-      const res = await ensureSpec(context, shown);
-      if (shownSpecUrl() !== shown) return;
-      openSwaggerUi(context, res.spec, res.spec.info?.title || "Swagger UI", res.specUrl, () =>
-        buildHttpOptions(context, res.specUrl)
-      );
-    } catch (e: any) {
-      vscode.window.showErrorMessage(
-        vscode.l10n.t("Failed to open Swagger UI: {0}", e?.message ?? String(e))
-      );
-    }
+    onChanged(urls);
   };
   setOnSpecLoaded((url) => {
     if (!isFileUrl(url) || watchers.has(url)) return;
@@ -57,7 +40,7 @@ export function watchSpecFiles(
       if (globby && uri?.fsPath !== file) return;
       changed.add(url);
       if (changeTimer) clearTimeout(changeTimer);
-      changeTimer = setTimeout(() => void reloadChanged(), 150);
+      changeTimer = setTimeout(reportChanged, 150);
     };
     watcher.onDidChange(fire);
     watcher.onDidCreate(fire);

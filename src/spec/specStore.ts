@@ -1,11 +1,11 @@
 // Loaded specs, and loading one with its API's credentials.
 import * as vscode from "vscode";
-import { hostOf } from "../apis/registry";
-import type { BasicCredential } from "../auth/credentials";
+import { hostOf, isFileUrl } from "../apis/url";
+import type { Credentials } from "../auth/credentials";
 import { createHttpFetcher } from "../network/http";
 import { buildHttpOptions } from "../network/httpOptions";
 import type { Fetcher } from "../types";
-import { withFiles, isFileUrl } from "./fileFetcher";
+import { withFiles } from "./fileFetcher";
 import { resolveSpec, type ResolveResult } from "./specLoader";
 
 // Cache of loaded specs (keyed by input URL)
@@ -23,7 +23,7 @@ export async function ensureSpec(
   force = false
 ): Promise<ResolveResult> {
   if (!force && specCache.has(url)) return specCache.get(url)!;
-  const res = await resolveSpec(url, { force, fetcher: specFetcher(context, url) });
+  const res = await resolveSpec(url, { fetcher: specFetcher(context, url) });
   specCache.set(url, res);
   onSpecLoaded(url);
   // springdoc groups: the primary group's spec is already here — its group node must not fetch it again.
@@ -33,13 +33,26 @@ export async function ensureSpec(
   return res;
 }
 
+// ensureSpec for a command: a failure is shown to the user and returns undefined.
+export async function loadSpecOrReport(
+  context: vscode.ExtensionContext,
+  url: string
+): Promise<ResolveResult | undefined> {
+  try {
+    return await ensureSpec(context, url);
+  } catch (e: any) {
+    vscode.window.showErrorMessage(vscode.l10n.t("Failed to load spec: {0}", e?.message ?? String(e)));
+    return undefined;
+  }
+}
+
 // Spec fetcher for one API: every request carries the credential of its own host, so a docs page or
 // swagger-config that points at another host does not receive this host's token.
 // `override` (settings tab Test/Save) replaces the stored credential for the API's own host only.
 export function specFetcher(
   context: vscode.ExtensionContext,
   apiUrl: string,
-  override?: { token?: string; basic?: BasicCredential }
+  override?: Credentials
 ): Fetcher {
   const apiHost = hostOf(apiUrl);
   // Local files are read only for an API that is itself a local file (src/spec/fileFetcher.ts).

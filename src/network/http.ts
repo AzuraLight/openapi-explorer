@@ -16,14 +16,14 @@ export interface HttpOptions {
   timeoutMs?: number;
 }
 
-export interface RequestInput {
+interface RequestInput {
   method: string;
   url: string;
   headers?: Record<string, string>;
   body?: string | Buffer; // Buffer for binary/multipart bodies (sent as-is)
 }
 
-export interface RequestResult {
+interface RequestResult {
   status: number;
   contentType: string;
   headers: Record<string, string>;
@@ -31,8 +31,6 @@ export interface RequestResult {
   // so binary consumers (Try it out) do not hold a second copy of a large response.
   readonly body: string;
   bodyBytes: Buffer; // raw response bytes (for binary-safe consumers such as Try it out)
-  timeMs: number;
-  finalUrl: string;
 }
 
 const DEFAULT_TIMEOUT = 20_000;
@@ -137,7 +135,6 @@ export function clearHttpCaches(): void {
 // Arbitrary method/body request (executed via the extension = CORS bypass). Manually follows up to 5 redirects.
 export function request(opts: HttpOptions, input: RequestInput, redirectsLeft = 5): Promise<RequestResult> {
   const timeout = opts.timeoutMs ?? DEFAULT_TIMEOUT;
-  const started = Date.now();
 
   return new Promise<RequestResult>((resolve, reject) => {
     let target: URL;
@@ -222,8 +219,6 @@ export function request(opts: HttpOptions, input: RequestInput, redirectsLeft = 
             return (text ??= bodyBytes.toString("utf8"));
           },
           bodyBytes,
-          timeMs: Date.now() - started,
-          finalUrl: target.href,
         });
       });
     });

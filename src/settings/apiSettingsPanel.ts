@@ -13,7 +13,7 @@
 // Webview tabs cannot veto closing (WebviewPanel has only onDidDispose), so unsaved changes are kept as a
 // draft and offered back instead of asking first.
 import * as vscode from "vscode";
-import { randomBytes } from "node:crypto";
+import { makeNonce } from "../webview/nonce";
 
 export type AuthKind = "none" | "bearer" | "basic";
 
@@ -48,7 +48,7 @@ export interface CancelSignal {
   cancelled: boolean;
 }
 
-export interface SettingsHandlers {
+interface SettingsHandlers {
   // Return true when the API was saved (the tab then closes). Must not commit once signal.cancelled.
   save(
     init: SettingsInit,
@@ -64,8 +64,6 @@ export interface SettingsHandlers {
   closed(init: SettingsInit, saved: boolean, draft?: SettingsData): void;
 }
 
-export const SETTINGS_VIEW_TYPE = "openapiExplorer.apiSettings";
-
 export class ApiSettingsPanels {
   private readonly open = new Map<
     string,
@@ -73,10 +71,6 @@ export class ApiSettingsPanels {
   >();
 
   constructor(private readonly handlers: SettingsHandlers) {}
-
-  has(key: string): boolean {
-    return this.open.has(key);
-  }
 
   show(init: SettingsInit): void {
     const existing = this.open.get(init.key);
@@ -87,7 +81,7 @@ export class ApiSettingsPanels {
     const str = strings();
     const baseTitle = init.isNew ? str.newTitle : vscode.l10n.t("API Settings: {0}", init.name);
     const panel = vscode.window.createWebviewPanel(
-      SETTINGS_VIEW_TYPE,
+      "openapiExplorer.apiSettings",
       baseTitle,
       { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
       { enableScripts: true, localResourceRoots: [], retainContextWhenHidden: true }
@@ -215,9 +209,7 @@ function strings() {
 }
 
 function render(cspSource: string): string {
-  const nonce = randomBytes(16)
-    .toString("base64")
-    .replace(/[^A-Za-z0-9]/g, "");
+  const nonce = makeNonce();
   return `<!DOCTYPE html>
 <html>
 <head>

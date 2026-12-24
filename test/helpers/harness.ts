@@ -10,7 +10,6 @@ export const REPO_ROOT = path.resolve(__dirname, "..", "..");
 export const fakeVscode = require("vscode") as {
   __rec: any;
   __reset: () => void;
-  __resolveView: (id: string) => Promise<any>;
 };
 
 export interface FakeContext {

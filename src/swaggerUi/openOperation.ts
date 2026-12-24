@@ -1,21 +1,40 @@
-// ---------------- Swagger UI jump ----------------
+// Loading a spec and showing it in the Swagger UI panel.
 import * as vscode from "vscode";
 import { buildHttpOptions } from "../network/httpOptions";
 import type { ResolveResult } from "../spec/specLoader";
-import { ensureSpec } from "../spec/specStore";
+import { ensureSpec, loadSpecOrReport } from "../spec/specStore";
 import type { Node } from "../tree/apiTree";
 import type { OpenApiSpec, Operation } from "../types";
-import { openSwaggerUi, type FocusTarget } from "./swaggerUi";
+import { openSwaggerUi, shownSpecUrl, type FocusTarget } from "./swaggerUi";
+
+function showSpec(context: vscode.ExtensionContext, res: ResolveResult, focus?: FocusTarget): void {
+  const httpOptions = () => buildHttpOptions(context, res.specUrl);
+  openSwaggerUi(context, res.spec, res.spec.info?.title || "Swagger UI", res.specUrl, httpOptions, focus);
+}
+
+export async function openSpec(
+  context: vscode.ExtensionContext,
+  url: string,
+  stillWanted: () => boolean = () => true
+): Promise<void> {
+  try {
+    const res = await ensureSpec(context, url);
+    if (stillWanted()) showSpec(context, res);
+  } catch (e: any) {
+    vscode.window.showErrorMessage(vscode.l10n.t("Failed to open Swagger UI: {0}", e?.message ?? String(e)));
+  }
+}
+
+// After these APIs changed: redraw the panel if it shows one of them (and still does once it is loaded).
+export async function redrawShown(context: vscode.ExtensionContext, urls: string[]): Promise<void> {
+  const shown = shownSpecUrl();
+  if (urls.includes(shown)) await openSpec(context, shown, () => shownSpecUrl() === shown);
+}
 
 export async function openOperation(context: vscode.ExtensionContext, node: Node): Promise<void> {
   if (!node?._specUrl) return;
-  let res: ResolveResult;
-  try {
-    res = await ensureSpec(context, node._specUrl);
-  } catch (e: any) {
-    vscode.window.showErrorMessage(vscode.l10n.t("Failed to load spec: {0}", e?.message ?? String(e)));
-    return;
-  }
+  const res = await loadSpecOrReport(context, node._specUrl);
+  if (!res) return;
   const focus: FocusTarget | undefined =
     node._kind === "model" && node._name
       ? { kind: "model", name: node._name }
@@ -28,8 +47,7 @@ export async function openOperation(context: vscode.ExtensionContext, node: Node
             path: node._path,
           }
         : undefined;
-  const httpOptions = () => buildHttpOptions(context, res.specUrl);
-  openSwaggerUi(context, res.spec, res.spec.info?.title || "Swagger UI", res.specUrl, httpOptions, focus);
+  showSpec(context, res, focus);
 }
 
 // The section Swagger UI lists an operation under: its first tag, or "default" without tags

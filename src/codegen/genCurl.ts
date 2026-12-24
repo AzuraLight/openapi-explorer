@@ -1,4 +1,4 @@
-// ---- cURL generation ----
+import { shortType } from "../spec/model";
 import { resolveBaseUrl } from "../spec/servers";
 import type { OpenApiSpec, EndpointDetail } from "../types";
 import { bodyKind, bodyProperties, requestBodyOf } from "./requestBody";
@@ -29,7 +29,7 @@ export function genCurl(spec: OpenApiSpec, detail: EndpointDetail, baseUrl: stri
     } else if (kind === "form") {
       body = props.map(([k]) => ` \\\n  --data-urlencode '${k}=<${k}>'`).join("");
     } else {
-      body = ` \\\n  -H 'Content-Type: ${rb.contentType || "application/json"}' \\\n  -d '{ /* ${detail.requestBody?.schema ?? ""} */ }'`;
+      body = ` \\\n  -H 'Content-Type: ${rb.contentType || "application/json"}' \\\n  -d '{ /* ${shortType(rb.schema)} */ }'`;
     }
   }
   return `curl -X ${detail.method} '${origin}${path}${qs}'${headerLines}${auth}${body}`;

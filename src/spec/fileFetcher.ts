@@ -2,11 +2,10 @@
 // does not care where a document came from.
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { isFileUrl } from "../apis/url";
 import type { Fetcher, HttpResponse } from "../types";
 
-export const isFileUrl = (u: string): boolean => /^file:/i.test(u.trim());
-
-export async function readFileUrl(url: string): Promise<HttpResponse> {
+async function readFileUrl(url: string): Promise<HttpResponse> {
   try {
     const body = await readFile(fileURLToPath(url), "utf8");
     return { ok: true, status: 200, contentType: "", body };

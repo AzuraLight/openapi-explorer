@@ -1,7 +1,6 @@
 // Registered APIs: reading and writing swaggerViewer.specs / swaggerViewer.url.
 import * as vscode from "vscode";
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
+import { hostOf } from "./url";
 
 export interface SpecConfig {
   name: string;
@@ -14,14 +13,6 @@ function configTarget(): vscode.ConfigurationTarget {
   return vscode.workspace.workspaceFolders?.length
     ? vscode.ConfigurationTarget.Workspace
     : vscode.ConfigurationTarget.Global;
-}
-
-export function hostOf(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
 }
 
 // A registered API and where it is stored, so edits go back to the same place.
@@ -52,9 +43,7 @@ export function specEntries(): SpecEntry[] {
   return out;
 }
 
-export function getSpecConfigs(): SpecConfig[] {
-  return specEntries();
-}
+export const apisOnHost = (host: string): SpecConfig[] => specEntries().filter((e) => hostOf(e.url) === host);
 
 // Change (or remove, when `change` returns null) the API registered under `url`, in its own scope.
 // Renaming/editing the legacy `url` entry moves it into `specs` (first position) and clears `url`.
@@ -102,21 +91,3 @@ export async function appendSpec(entry: SpecConfig): Promise<void> {
     (target === vscode.ConfigurationTarget.Workspace ? i?.workspaceValue : i?.globalValue) || [];
   await cfg.update("specs", [...current, entry], target);
 }
-
-export const isHttpUrl = (s: string): boolean => {
-  try {
-    return /^https?:$/.test(new URL(s).protocol);
-  } catch {
-    return false;
-  }
-};
-
-// A file:// URL naming a file ("file:///dir/openapi.json"), not "file:" or "file:x" or a folder.
-export const isFileSpecUrl = (s: string): boolean => {
-  if (!/^file:\/\//i.test(s.trim())) return false;
-  try {
-    return !fileURLToPath(s.trim()).endsWith(path.sep);
-  } catch {
-    return false;
-  }
-};

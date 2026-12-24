@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { genFetchClient, genAxiosClient } from "../codegen/genClient";
 import { genCurl } from "../codegen/genCurl";
 import { genTsForModel, genTsForEndpoint } from "../codegen/genTypes";
-import { groupByTag, endpointDetail, modelDetail } from "./model";
+import { groupByTag, endpointDetail, operationOf, shortType, successResponseSchema } from "./model";
 import type { OpenApiSpec } from "../types";
 
 // Mini spec with an envelope response ({ success, data: Dto })
@@ -61,19 +61,18 @@ test("groupByTag groups endpoints", () => {
   assert.equal(g.get("learners")?.length, 2);
 });
 
-test("endpointDetail extracts params and response schema (envelope)", () => {
+test("endpointDetail extracts params; the success response schema is the envelope", () => {
   const d = endpointDetail(spec, "/learners/{id}", "GET")!;
   assert.equal(d.parameters[0].name, "id");
   assert.equal(d.parameters[0].in, "path");
-  const ok = d.responses.find((r) => r.status === "200")!;
-  assert.match(ok.schema, /LearnerDto/);
+  assert.match(shortType(successResponseSchema(spec, operationOf(spec, d))), /LearnerDto/);
 });
 
-test("modelDetail lists fields with required flag", () => {
-  const m = modelDetail(spec, "LearnerDto")!;
-  assert.equal(m.fields.find((f) => f.name === "id")?.required, true);
-  // shortType shows the original spec type (integer) (only the TS generator normalizes to number)
-  assert.equal(m.fields.find((f) => f.name === "count")?.type, "integer");
+test("shortType shows the original spec type (only the TS generator normalizes integer to number)", () => {
+  assert.equal(
+    shortType(spec.components!.schemas!.LearnerDto),
+    "{ id: string; name: string; tags: TagDto[]; count: integer }"
+  );
 });
 
 test("genTsForModel emits interface + dependent model", () => {

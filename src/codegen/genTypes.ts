@@ -1,4 +1,3 @@
-// ---- TS type generation ----
 // Reference: openapi-typescript 7.13.0's actual output.
 import { operationOf, refName, successResponseSchema } from "../spec/model";
 import { getSchemas } from "../spec/specLoader";

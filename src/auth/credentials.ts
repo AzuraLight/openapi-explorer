@@ -1,7 +1,7 @@
 // Credentials per host (SecretStorage) and the request headers built from them.
 import * as vscode from "vscode";
-import { getSpecConfigs, hostOf } from "../apis/registry";
-import { isFileUrl } from "../spec/fileFetcher";
+import { apisOnHost, specEntries } from "../apis/registry";
+import { hostOf, isFileUrl } from "../apis/url";
 
 // Credentials are stored per host (like npm/git/gh) so a credential is only ever sent to its own host.
 const SECRET_TOKEN_KEY = "swaggerViewer.bearerTokens"; // { [host]: token }
@@ -9,29 +9,32 @@ const SECRET_BASIC_KEY = "swaggerViewer.basicAuth"; // { [host]: { username, pas
 // ≤1.1.0 stored a single global token here; migrated by migrateLegacyToken().
 export const LEGACY_TOKEN_KEY = "swaggerViewer.authToken";
 
-export interface BasicCredential {
+interface BasicCredential {
   username: string;
   password: string;
+}
+
+// The credentials of one host.
+export interface Credentials {
+  token?: string;
+  basic?: BasicCredential;
 }
 
 // Configured headers + SecretStorage credentials → request headers.
 // Priority: custom Authorization header > Bearer token > Basic (username/password).
 // Token and Basic credentials are per-host; targetUrl selects which host's credential applies.
-// Without a targetUrl no stored credential is attached.
 // `override` uses the given credentials instead of the stored ones (settings tab test / save).
 export async function buildHeaders(
   context: vscode.ExtensionContext,
-  targetUrl?: string,
-  override?: { token?: string; basic?: BasicCredential }
+  targetUrl: string,
+  override?: Credentials
 ): Promise<Record<string, string>> {
   const cfg = vscode.workspace.getConfiguration("swaggerViewer");
   const headers: Record<string, string> = { ...(cfg.get<Record<string, string>>("headers") || {}) };
   // Header names are case-insensitive: "authorization" in the settings is a custom Authorization header too.
   const custom = Object.entries(headers).some(([k, v]) => /^authorization$/i.test(k) && v);
-  if (!custom && targetUrl) {
-    const host = hostOf(targetUrl);
-    const token = override ? override.token : (await readTokenMap(context))[host];
-    const basic = override ? override.basic : (await readBasicAuthMap(context))[host];
+  if (!custom) {
+    const { token, basic } = override ?? (await readCredentials(context, hostOf(targetUrl)));
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     } else if (basic) {
@@ -73,17 +76,40 @@ const isBasic = (v: unknown): v is BasicCredential =>
 const isToken = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 
 export const readBasicAuthMap = (c: vscode.ExtensionContext) => readHostMap(c, SECRET_BASIC_KEY, isBasic);
-export const writeBasicAuthMap = (c: vscode.ExtensionContext, m: Record<string, BasicCredential>) =>
-  writeHostMap(c, SECRET_BASIC_KEY, m);
 export const readTokenMap = (c: vscode.ExtensionContext) => readHostMap(c, SECRET_TOKEN_KEY, isToken);
-export const writeTokenMap = (c: vscode.ExtensionContext, m: Record<string, string>) =>
-  writeHostMap(c, SECRET_TOKEN_KEY, m);
+
+export async function readCredentials(context: vscode.ExtensionContext, host: string): Promise<Credentials> {
+  return { token: (await readTokenMap(context))[host], basic: (await readBasicAuthMap(context))[host] };
+}
+
+// Replaces the host's credentials: a missing one is deleted.
+export async function writeCredentials(
+  context: vscode.ExtensionContext,
+  host: string,
+  c: Credentials
+): Promise<void> {
+  const tokens = await readTokenMap(context);
+  const basics = await readBasicAuthMap(context);
+  if (c.token) tokens[host] = c.token;
+  else delete tokens[host];
+  if (c.basic) basics[host] = c.basic;
+  else delete basics[host];
+  await writeHostMap(context, SECRET_TOKEN_KEY, tokens);
+  await writeHostMap(context, SECRET_BASIC_KEY, basics);
+}
+
+// After the API at `url` was removed or moved away: its host's credentials go too, unless another API
+// still uses that host.
+export async function dropUnusedCredentials(context: vscode.ExtensionContext, url: string): Promise<void> {
+  const host = hostOf(url);
+  if (!isFileUrl(url) && apisOnHost(host).length === 0) await writeCredentials(context, host, {});
+}
 
 // Hosts of registered remote APIs. A local file has no host: no credentials, no legacy-token move.
 export function registeredHosts(): string[] {
   return [
     ...new Set(
-      getSpecConfigs()
+      specEntries()
         .filter((c) => !isFileUrl(c.url))
         .map((c) => hostOf(c.url))
     ),
@@ -127,7 +153,7 @@ export async function assignLegacyToken(
   if (!legacy) return false;
   const map = await readTokenMap(context);
   for (const h of hosts) if (override || !map[h]) map[h] = legacy;
-  await writeTokenMap(context, map);
+  await writeHostMap(context, SECRET_TOKEN_KEY, map);
   await context.secrets.delete(LEGACY_TOKEN_KEY);
   return true;
 }

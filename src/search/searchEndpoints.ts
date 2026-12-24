@@ -1,13 +1,12 @@
-// Endpoint search palette.
 import * as vscode from "vscode";
-import { getSpecConfigs } from "../apis/registry";
+import { specEntries } from "../apis/registry";
 import { listEndpoints } from "../spec/model";
 import { ensureSpec } from "../spec/specStore";
 import { openOperation } from "../swaggerUi/openOperation";
 import type { Node } from "../tree/apiTree";
 
 export async function searchEndpoints(context: vscode.ExtensionContext): Promise<void> {
-  const configs = getSpecConfigs();
+  const configs = specEntries();
   if (!configs.length) {
     vscode.window.showWarningMessage(vscode.l10n.t("No Swagger spec registered."));
     return;
