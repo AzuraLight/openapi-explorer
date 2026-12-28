@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.4.0] - 2026-12-28
 
 ### Added
 
@@ -226,6 +226,7 @@ First public release.
 - Response bodies are capped (25 MB) to prevent memory pressure from huge responses.
 - Webview CSP narrowed (`img-src` no longer allows arbitrary `https:`).
 
+[1.4.0]: https://github.com/AzuraLight/openapi-explorer/releases/tag/v1.4.0
 [1.3.0]: https://github.com/AzuraLight/openapi-explorer/releases/tag/v1.3.0
 [1.2.1]: https://github.com/AzuraLight/openapi-explorer/releases/tag/v1.2.1
 [1.2.0]: https://github.com/AzuraLight/openapi-explorer/releases/tag/v1.2.0
