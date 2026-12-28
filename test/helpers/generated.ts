@@ -67,10 +67,11 @@ export async function callClient(
   return { sent: sent!, result };
 }
 
-// The arguments a shell passes to curl.
+// The arguments a shell passes to curl. The script goes in through stdin: as one argument of sh, a
+// command with a large body is over Linux's limit (E2BIG).
 export function curlArgs(command: string): string[] {
-  const script = `curl() { printf '%s\\0' "$@"; }\n${command}`;
-  return execFileSync("sh", ["-c", script], { encoding: "utf8" }).split("\0").slice(0, -1);
+  const input = `curl() { printf '%s\\0' "$@"; }\n${command}\n`;
+  return execFileSync("sh", [], { encoding: "utf8", input }).split("\0").slice(0, -1);
 }
 
 // What `tsc --noEmit --strict` says about these files, by name; "" when they compile.
