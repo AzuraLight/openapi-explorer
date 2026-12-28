@@ -56,6 +56,19 @@ test("R2: multipart upload reaches the server as multipart/form-data with the fi
   expect(got.body.toString("utf8")).toContain("hello-file-content");
 });
 
+test("a redrawn page does not take the answer to a request of the page before it", async ({ browser }) => {
+  const ids: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    const page = await browser.newPage();
+    const r = renderWebview(spec, `${srv.origin}/v3/api-docs`);
+    await openInPage(page, r);
+    await page.evaluate((url) => fetch(url), `${srv.origin}/img`);
+    ids.push(r.sent.find((m) => m.type === "swaggerFetch").id);
+    await page.close();
+  }
+  expect(ids[0]).not.toBe(ids[1]);
+});
+
 test("R3: binary response arrives in the webview byte-for-byte", async ({ page }) => {
   const r = renderWebview(spec, `${srv.origin}/v3/api-docs`);
   await openInPage(page, r);
@@ -66,6 +79,39 @@ test("R3: binary response arrives in the webview byte-for-byte", async ({ page }
     return Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("");
   }, `${srv.origin}/img`);
   expect(hex).toBe(PNG.toString("hex"));
+});
+
+test("code within a description does not cover the lines above and below it", async ({ page }) => {
+  const text = "한글 본문 gjpqy `code` 뒤 문장 ".repeat(30);
+  const description = `${text}\n\n- 목록\n- 정렬: \`createdAt,desc\`\n\n| a |\n|---|\n| ${text} |`;
+  const described = {
+    openapi: "3.0.0",
+    info: { title: "T", version: "1", description },
+    paths: { "/a": { get: { responses: {} } } },
+  };
+  await openInPage(page, renderWebview(described, "http://127.0.0.1:1/v3/api-docs"));
+  const { boxes, covered } = await page.locator(".info .renderedMarkdown").evaluate((md) => {
+    const lines: DOMRect[] = [];
+    const texts = document.createTreeWalker(md, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(texts.currentNode);
+      lines.push(...range.getClientRects());
+    }
+    const found = [...md.querySelectorAll("code")].map((c) => c.getBoundingClientRect());
+    const middle = (r: DOMRect) => (r.top + r.bottom) / 2;
+    const overlaps = (box: DOMRect, line: DOMRect) =>
+      Math.abs(middle(box) - middle(line)) > box.height / 3 && // another line than its own
+      line.left < box.right &&
+      line.right > box.left &&
+      Math.min(box.bottom, line.bottom) - Math.max(box.top, line.top) > 0.5;
+    return {
+      boxes: found.length,
+      covered: found.filter((box) => lines.some((line) => overlaps(box, line))).length,
+    };
+  });
+  expect(boxes).toBe(61);
+  expect(covered).toBe(0);
 });
 
 // VS Code injects `@layer vscode-default { code { color: var(--vscode-textPreformat-foreground) } }` into

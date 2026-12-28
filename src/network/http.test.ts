@@ -227,11 +227,11 @@ test("the timeout and the size limit also end a response that has started", { ti
     if (req.url === "/stall") return void res.write("partial");
     res.end(Buffer.alloc(26 * 1024 * 1024));
   });
-  const get = (p: string) =>
-    request({ timeoutMs: 1000 }, { method: "GET", url: `http://127.0.0.1:${srv.port}${p}` });
+  const url = (p: string) => `http://127.0.0.1:${srv.port}${p}`;
+  const get = (p: string) => request({ timeoutMs: 1000 }, { method: "GET", url: url(p) });
   try {
-    await assert.rejects(get("/stall"), /timed out/);
-    await assert.rejects(get("/big"), /too large/);
+    await assert.rejects(get("/stall"), { message: `Request timed out (1000ms): ${url("/stall")}` });
+    await assert.rejects(get("/big"), { message: `Response too large (>26214400 bytes): ${url("/big")}` });
   } finally {
     await srv.close();
   }
@@ -272,14 +272,17 @@ test("gzip, deflate and br responses are decompressed; a broken or oversized one
     res.writeHead(200, { "Content-Encoding": encoding });
     res.end(body);
   });
-  const get = (p: string) => request({}, { method: "GET", url: `http://127.0.0.1:${srv.port}${p}` });
+  const url = (p: string) => `http://127.0.0.1:${srv.port}${p}`;
+  const get = (p: string) => request({}, { method: "GET", url: url(p) });
   try {
     for (const p of ["/gzip", "/deflate", "/raw-deflate", "/br", "/two", "/other", "/partly-other"])
       assert.equal((await get(p)).body, text, p);
     assert.equal((await get("/empty")).body, "");
-    await assert.rejects(get("/six"), /Too many content codings/);
-    await assert.rejects(get("/broken"), /Cannot decode the gzip response/);
-    await assert.rejects(get("/bomb"), /too large/);
+    await assert.rejects(get("/six"), { message: `Too many content codings (6): ${url("/six")}` });
+    await assert.rejects(get("/broken"), {
+      message: `Cannot decode the gzip response (incorrect header check): ${url("/broken")}`,
+    });
+    await assert.rejects(get("/bomb"), { message: `Response too large (>26214400 bytes): ${url("/bomb")}` });
   } finally {
     await srv.close();
   }

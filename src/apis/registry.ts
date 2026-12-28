@@ -1,6 +1,6 @@
 // Registered APIs: reading and writing swaggerViewer.specs / swaggerViewer.url.
 import * as vscode from "vscode";
-import { hostOf } from "./url";
+import { hostOf, sameUrl } from "./url";
 
 export interface SpecConfig {
   name: string;
@@ -29,14 +29,20 @@ function scopeOf(key: "specs" | "url"): vscode.ConfigurationTarget {
     : vscode.ConfigurationTarget.Global;
 }
 
+const legacyUrl = () => (vscode.workspace.getConfiguration("swaggerViewer").get<string>("url") || "").trim();
+
 // Registered APIs: the legacy `url` (kept as is, never rewritten automatically) followed by `specs`.
 // Before 1.3.0 `url` was hidden as soon as `specs` had an entry.
+// The URL identifies an API: of several entries with the same one, the first counts, and updateEntry edits
+// that one and drops the others. Two tree nodes with one id would make VS Code drop the first.
 export function specEntries(): SpecEntry[] {
   const cfg = vscode.workspace.getConfiguration("swaggerViewer");
-  const specs = (cfg.get<SpecConfig[]>("specs") || []).filter((s) => s && s.url);
+  const specs = (cfg.get<SpecConfig[]>("specs") || [])
+    .filter((s) => s && s.url)
+    .filter((s, i, all) => all.findIndex((x) => sameUrl(x.url, s.url)) === i);
   const out: SpecEntry[] = [];
-  const url = (cfg.get<string>("url") || "").trim();
-  if (url && !specs.some((s) => s.url === url))
+  const url = legacyUrl();
+  if (url && !specs.some((s) => sameUrl(s.url, url)))
     out.push({ name: hostOf(url), url, source: "url", target: scopeOf("url") });
   const target = scopeOf("specs");
   for (const s of specs) out.push({ name: s.name || hostOf(s.url), url: s.url, source: "specs", target });
@@ -71,9 +77,14 @@ export async function updateEntry(
   const specs = specsIn(entry.target);
   const idx = specs.findIndex((s) => s && s.url === url);
   if (idx < 0) return false;
-  if (next) specs[idx] = next;
-  else specs.splice(idx, 1);
-  await cfg.update("specs", specs, entry.target);
+  // Hidden entries of the same API must not come up in its place.
+  const kept = specs.flatMap((s, i) => {
+    if (i === idx) return next ? [next] : [];
+    return s?.url && sameUrl(s.url, url) ? [] : [s];
+  });
+  const legacy = legacyUrl();
+  if (legacy && sameUrl(legacy, url)) await cfg.update("url", undefined, scopeOf("url"));
+  await cfg.update("specs", kept, entry.target);
   return true;
 }
 

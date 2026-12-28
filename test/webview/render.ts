@@ -40,7 +40,7 @@ export async function openInPage(page: Page, r: Rendered): Promise<void> {
     for (let i = 0; i < 100 && rec.posts.length === before; i++) await new Promise((z) => setTimeout(z, 20));
     return rec.posts[rec.posts.length - 1];
   });
-  // getState/setState: VS Code keeps the state while the panel is hidden and hands it back on reload.
+  // getState/setState: VS Code keeps the state and hands it back when the page is loaded anew.
   await page.exposeFunction("__setState", (s: unknown) => void (r.state = s));
   await page.addInitScript((saved: unknown) => {
     let state: unknown = saved;

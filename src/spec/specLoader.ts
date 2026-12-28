@@ -2,6 +2,7 @@
 // including springdoc's grouped specs (swagger-config `urls`).
 // Takes an injected fetcher to decouple from vscode/network → unit testable.
 import { isFileUrl, originOf } from "../apis/url";
+import { t } from "../l10n";
 import type { Fetcher, OpenApiSpec, Schema } from "../types";
 
 interface SpecGroup {
@@ -31,7 +32,8 @@ function tryParse(body: string): OpenApiSpec | null {
 function isYamlResponse(url: string, r: { contentType: string; body: string }): boolean {
   if (/yaml/i.test(r.contentType)) return true;
   if (/\.ya?ml$/i.test(urlPath(url))) return true;
-  return /^(---\s*\n)?\s*(openapi|swagger)\s*:/.test(r.body.trimStart());
+  // [^\S\n]*, not \s*: only one place for the line break, so many blank lines do not take quadratic time.
+  return /^(---[^\S\n]*\n\s*)?(openapi|swagger)\s*:/.test(r.body.trimStart());
 }
 const urlPath = (u: string) => {
   try {
@@ -40,20 +42,47 @@ const urlPath = (u: string) => {
     return u;
   }
 };
+const triedLine = (tried: string[]) => `\n${t("Tried: {0}", tried.join(", "))}`;
 const yamlError = (url: string, tried: string[]) =>
   new Error(
-    `YAML specs are not supported (since 1.3.0). Use the spec's JSON URL instead — e.g. springdoc /v3/api-docs, NestJS /{path}-json: ${url}\nTried: ${tried.join(", ")}`
+    t(
+      "YAML specs are not supported (since 1.3.0). Use the spec's JSON URL instead — e.g. springdoc {0}, NestJS {1}: {2}",
+      "/v3/api-docs",
+      "/{path}-json",
+      url
+    ) + triedLine(tried)
   );
 
 export class LoginRequiredError extends Error {
   constructor(status: number, tried: string[]) {
     super(
-      `Login required (HTTP ${status}). Add a Bearer token or username & password in the API's settings (right-click the API → API Settings).\nTried: ${tried.join(", ")}`
+      t(
+        "Login required (HTTP {0}). Add a Bearer token or username & password in the API's settings (right-click the API → API Settings).",
+        status
+      ) + triedLine(tried)
     );
   }
 }
 
-export function candidateUrls(inputUrl: string): string[] {
+// Where the spec of a page may live: the page's directory, then the origin. springdoc serves both its UI
+// (/swagger-ui/…) and its docs below the service's context path, so a page at /svc-a/swagger-ui/index.html
+// has its docs at /svc-a/v3/api-docs. The directories in between belong to neither: a gateway's own spec is
+// another API's, and each one would take six more requests.
+function basesOf(inputUrl: string): string[] {
+  let u: URL;
+  try {
+    u = new URL(inputUrl);
+  } catch {
+    return [];
+  }
+  const dirs = u.pathname.split("/").slice(1, -1);
+  const ui = dirs.findIndex((d) => d === "swagger-ui" || d === "webjars");
+  if (ui >= 0) dirs.length = ui;
+  return dirs.length ? [`${u.origin}/${dirs.join("/")}`, u.origin] : [u.origin];
+}
+
+// Well-known spec URLs: those derived from the page's own path, then those below `base`.
+export function candidateUrls(inputUrl: string, base: string): string[] {
   const cands = [inputUrl];
   let u: URL;
   try {
@@ -68,13 +97,21 @@ export function candidateUrls(inputUrl: string): string[] {
     cands.push(`${origin}${path}-json`, `${origin}${path}.json`, `${origin}${path}/swagger.json`);
   }
   cands.push(
-    `${origin}/v3/api-docs`,
-    `${origin}/v2/api-docs`,
-    `${origin}/swagger.json`,
-    `${origin}/openapi.json`,
-    `${origin}/api-docs-json`
+    `${base}/v3/api-docs`,
+    `${base}/v2/api-docs`,
+    `${base}/swagger.json`,
+    `${base}/openapi.json`,
+    `${base}/api-docs-json`
   );
   return [...new Set(cands)].filter((c) => !isPetstore(c));
+}
+
+function absoluteUrl(url: string, baseUrl: string): string | null {
+  try {
+    return new URL(url, baseUrl).href;
+  } catch {
+    return null;
+  }
 }
 
 function extractSpecUrlFromHtml(html: string, baseUrl: string): string[] {
@@ -84,15 +121,31 @@ function extractSpecUrlFromHtml(html: string, baseUrl: string): string[] {
   while ((m = re.exec(html))) {
     if (!isPetstore(m[1])) urls.push(m[1]);
   }
-  return urls
-    .map((x) => {
-      try {
-        return new URL(x, baseUrl).href;
-      } catch {
-        return null;
-      }
-    })
-    .filter((x): x is string => x !== null);
+  return urls.map((x) => absoluteUrl(x, baseUrl)).filter((x): x is string => x !== null);
+}
+
+// Swagger UI's index.html keeps its settings in swagger-initializer.js
+// (https://github.com/swagger-api/swagger-ui/blob/v5.32.6/dist/index.html).
+function initializerUrl(html: string, pageUrl: string): string | null {
+  for (const [, src] of html.matchAll(/\ssrc\s*=\s*["']([^"']*)["']/gi)) {
+    if (/swagger-initializer\.js/i.test(src)) return absoluteUrl(src, pageUrl);
+  }
+  return null;
+}
+
+// springdoc writes `"configUrl" : "/svc-a/v3/api-docs/swagger-config"` into those settings.
+function configUrlIn(settings: string, pageUrl: string): string | null {
+  const m = /\bconfigUrl["']?\s*:\s*["']([^"']+)["']/.exec(settings);
+  return m && absoluteUrl(m[1], pageUrl);
+}
+
+function configUrlInQuery(pageUrl: string): string | null {
+  try {
+    const url = new URL(pageUrl).searchParams.get("configUrl");
+    return url && absoluteUrl(url, pageUrl);
+  } catch {
+    return null;
+  }
 }
 
 export interface ResolveResult {
@@ -100,13 +153,6 @@ export interface ResolveResult {
   spec: OpenApiSpec;
   // springdoc groups (swagger-config `urls`); `spec` is the primary group's spec.
   groups?: SpecGroup[];
-}
-
-// springdoc's Swagger UI reads its groups from springdoc.swagger-ui.configUrl,
-// default /v3/api-docs/swagger-config — https://springdoc.org/properties.html
-function swaggerConfigUrl(inputUrl: string): string | null {
-  const origin = originOf(inputUrl);
-  return origin && `${origin}/v3/api-docs/swagger-config`;
 }
 
 interface SwaggerConfig {
@@ -123,13 +169,7 @@ function readSwaggerConfig(body: string, configUrl: string): SwaggerConfig | nul
     return null;
   }
   if (!cfg || typeof cfg !== "object") return null;
-  const abs = (u: unknown) => {
-    try {
-      return typeof u === "string" && u ? new URL(u, configUrl).href : null;
-    } catch {
-      return null;
-    }
-  };
+  const abs = (u: unknown) => (typeof u === "string" && u ? absoluteUrl(u, configUrl) : null);
   if (Array.isArray(cfg.urls)) {
     const groups = cfg.urls
       .map((g: any) => ({ name: String(g?.name ?? g?.url ?? ""), url: abs(g?.url) }))
@@ -143,40 +183,67 @@ function readSwaggerConfig(body: string, configUrl: string): SwaggerConfig | nul
   return single ? { primary: single } : null;
 }
 
+// isSpec: the URL is known to be a spec's (a group of a swagger-config), so nothing else is looked for.
 export async function resolveSpec(
   inputUrl: string,
-  { fetcher }: { fetcher: Fetcher }
+  { fetcher, isSpec }: { fetcher: Fetcher; isSpec?: boolean }
 ): Promise<ResolveResult> {
-  if (!inputUrl) throw new Error("Swagger URL is empty.");
+  if (!inputUrl) throw new Error(t("Swagger URL is empty."));
 
   // A local file is the spec itself: no UI-page or well-known-path discovery.
   if (isFileUrl(inputUrl)) {
     const r = await fetcher(inputUrl);
     const tried1 = [`${inputUrl} → ${r.status}`];
     if (!r.ok) {
-      const why =
-        r.status === 404
-          ? "not found"
-          : r.status === 403
-            ? "permission denied"
-            : r.body || `error ${r.status}`;
-      throw new Error(`Cannot read ${inputUrl} (${why}).`);
+      const why = r.status === 404 ? t("not found") : r.status === 403 ? t("permission denied") : r.body; // the system's error code (fileFetcher.ts)
+      throw new Error(t("Cannot read {0} ({1}).", inputUrl, why));
     }
     const parsed = tryParse(r.body);
     if (parsed) return { specUrl: inputUrl, spec: parsed };
     if (isYamlResponse(inputUrl, r)) throw yamlError(inputUrl, tried1);
-    throw new Error(`Not an OpenAPI/Swagger JSON document: ${inputUrl}`);
+    throw new Error(t("Not an OpenAPI/Swagger JSON document: {0}", inputUrl));
   }
 
   const tried: string[] = [];
   let authStatus = 0; // detect 401/403 → signals login required
-  const noteAuth = (s: number) => {
-    if ((s === 401 || s === 403) && !authStatus) authStatus = s;
+  let serverError = false;
+  const seen = new Set<string>();
+  const get = async (url: string) => {
+    seen.add(url);
+    const r = await fetcher(url);
+    tried.push(`${url} → ${r.status}`);
+    if ((r.status === 401 || r.status === 403) && !authStatus) authStatus = r.status;
+    if (r.status >= 500) serverError = true;
+    return r;
+  };
+  // The page (or its service's swagger-config) says where its spec is.
+  let named = false;
+
+  const fromConfig = async (cfgUrl: string): Promise<ResolveResult | null> => {
+    const r = await get(cfgUrl);
+    const cfg = r.ok ? readSwaggerConfig(r.body, cfgUrl) : null;
+    if (!cfg?.primary) return null;
+    named = true;
+    // The primary group first; if it is YAML, the next JSON group stands in so the others stay usable.
+    const order = [cfg.primary, ...(cfg.groups || []).map((g) => g.url).filter((u) => u !== cfg.primary)];
+    let yamlUrl = "";
+    for (const url of order) {
+      const s = await get(url);
+      const p = s.ok ? tryParse(s.body) : null;
+      if (p) return { specUrl: url, spec: p, groups: cfg.groups };
+      if (s.ok && isYamlResponse(url, s)) {
+        if (!yamlUrl) yamlUrl = url;
+        continue;
+      }
+      break; // not YAML: the primary simply failed — fall through to the well-known paths
+    }
+    if (yamlUrl) throw yamlError(yamlUrl, tried);
+    return null;
   };
 
   // 1) The URL itself is a spec → use it as is (no group discovery).
-  const first = await fetcher(inputUrl);
-  tried.push(`${inputUrl} → ${first.status}`);
+  const first = await get(inputUrl);
+  const pageUrl = first.url ?? inputUrl;
   // The URL itself needs a login: say so rather than falling back to some other spec on the host.
   if (first.status === 401 || first.status === 403) throw new LoginRequiredError(first.status, tried);
   if (first.ok) {
@@ -184,12 +251,27 @@ export async function resolveSpec(
     if (parsed) return { specUrl: inputUrl, spec: parsed };
     // The URL is a YAML spec: say so — never fall back to some other spec on the host.
     if (isYamlResponse(inputUrl, first)) throw yamlError(inputUrl, tried);
-    // 2) A Swagger UI page that names its spec URL inline.
-    if (/text\/html/.test(first.contentType) || first.body.includes("swagger-ui")) {
+    // 2) A Swagger UI page that names its swagger-config or spec URL, inline or in swagger-initializer.js.
+    if (!isSpec && (/text\/html/.test(first.contentType) || first.body.includes("swagger-ui"))) {
+      let settings = first.body;
+      const initializer = initializerUrl(first.body, pageUrl);
+      if (initializer) {
+        const r = await get(initializer);
+        if (r.ok) settings += `\n${r.body}`;
+      }
+      // ?configUrl= in the page's address comes before the page's own setting, as in Swagger UI.
+      for (const cfgUrl of [configUrlInQuery(pageUrl), configUrlIn(settings, pageUrl)]) {
+        if (!cfgUrl || seen.has(cfgUrl)) continue;
+        named = true;
+        const res = await fromConfig(cfgUrl);
+        if (res) return res;
+      }
       let yamlUrl = "";
-      for (const su of extractSpecUrlFromHtml(first.body, inputUrl)) {
-        const r = await fetcher(su);
-        tried.push(`${su} → ${r.status}`);
+      // Without Swagger UI's constructor, a `url: "…"` may belong to anything on the page.
+      const configuresUi = settings.includes("SwaggerUIBundle");
+      for (const su of extractSpecUrlFromHtml(settings, pageUrl)) {
+        if (configuresUi) named = true;
+        const r = await get(su);
         const p = r.ok ? tryParse(r.body) : null;
         if (p) return { specUrl: su, spec: p };
         if (r.ok && !yamlUrl && isYamlResponse(su, r)) yamlUrl = su;
@@ -198,54 +280,54 @@ export async function resolveSpec(
     }
   }
 
-  // 3) springdoc swagger-config — checked before the plain candidates so groups are found
-  //    even when a default /v3/api-docs also exists.
-  const cfgUrl = swaggerConfigUrl(inputUrl);
-  if (cfgUrl && cfgUrl !== inputUrl) {
-    const r = await fetcher(cfgUrl);
-    tried.push(`${cfgUrl} → ${r.status}`);
-    noteAuth(r.status);
-    const cfg = r.ok ? readSwaggerConfig(r.body, cfgUrl) : null;
-    if (cfg?.primary) {
-      // The primary group first; if it is YAML, the next JSON group stands in so the others stay usable.
-      const order = [cfg.primary, ...(cfg.groups || []).map((g) => g.url).filter((u) => u !== cfg.primary)];
-      let yamlUrl = "";
-      for (const url of order) {
-        const s = await fetcher(url);
-        tried.push(`${url} → ${s.status}`);
-        noteAuth(s.status);
-        const p = s.ok ? tryParse(s.body) : null;
-        if (p) return { specUrl: url, spec: p, groups: cfg.groups };
-        if (s.ok && isYamlResponse(url, s)) {
-          if (!yamlUrl) yamlUrl = url;
-          continue;
-        }
-        break; // not YAML: the primary simply failed — fall through to the well-known paths
-      }
-      if (yamlUrl) throw yamlError(yamlUrl, tried);
+  if (isSpec) throw new Error(t("OpenAPI spec not found.") + triedLine(tried));
+
+  // A redirect to another host (a login page) says nothing about where the spec is.
+  const bases = basesOf(originOf(pageUrl) === originOf(inputUrl) ? pageUrl : inputUrl);
+  const uiPageMissing = !first.ok && /\/(swagger-ui|webjars)\b/.test(urlPath(inputUrl));
+  for (const [i, base] of bases.entries()) {
+    // The page of a service below the origin named a spec that cannot be read, or the service is down, needs
+    // a login or does not exist: what the origin itself serves is another API's spec.
+    if (i > 0 && (named || serverError || authStatus || uiPageMissing)) break;
+    // 3) springdoc swagger-config (default path: https://springdoc.org/properties.html) — checked before
+    //    the plain candidates so groups are found even when a default /v3/api-docs also exists.
+    const cfgUrl = `${base}/v3/api-docs/swagger-config`;
+    if (!seen.has(cfgUrl)) {
+      const res = await fromConfig(cfgUrl);
+      if (res) return res;
+    }
+    // 4) Well-known spec paths.
+    for (const cand of candidateUrls(inputUrl, base)) {
+      if (seen.has(cand)) continue;
+      const r = await get(cand);
+      const p = r.ok ? tryParse(r.body) : null;
+      if (p) return { specUrl: cand, spec: p };
     }
   }
-
-  // 4) Well-known spec paths.
-  for (const cand of candidateUrls(inputUrl)) {
-    if (cand === inputUrl) continue;
-    const r = await fetcher(cand);
-    tried.push(`${cand} → ${r.status}`);
-    noteAuth(r.status);
-    const p = r.ok ? tryParse(r.body) : null;
-    if (p) return { specUrl: cand, spec: p };
-  }
   if (authStatus) throw new LoginRequiredError(authStatus, tried);
-  throw new Error(`OpenAPI spec not found.\nTried: ${tried.join(", ")}`);
+  throw new Error(t("OpenAPI spec not found.") + triedLine(tried));
+}
+
+// The keys a $ref into the same document names: a JSON pointer (~1 is "/", ~0 is "~") in a URL fragment
+// (percent-encoded). null for anything else.
+export function refPath(ref: unknown): string[] | null {
+  if (typeof ref !== "string" || !ref.startsWith("#/")) return null;
+  let pointer = ref.slice(2);
+  try {
+    pointer = decodeURIComponent(pointer);
+  } catch {
+    /* not percent-encoded: as written */
+  }
+  return pointer.split("/").map((p) => p.replace(/~1/g, "/").replace(/~0/g, "~"));
 }
 
 export function resolveRef(spec: OpenApiSpec, ref: string): unknown {
-  if (typeof ref !== "string" || !ref.startsWith("#/")) return null;
-  const parts = ref.slice(2).split("/");
+  const path = refPath(ref);
+  if (!path) return null;
   let cur: any = spec;
-  for (const p of parts) {
+  for (const p of path) {
     if (cur == null) return null;
-    cur = cur[p.replace(/~1/g, "/").replace(/~0/g, "~")];
+    cur = cur[p];
   }
   return cur ?? null;
 }

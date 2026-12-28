@@ -1,7 +1,7 @@
 // 1.2.0: springdoc groups appear as tree nodes; relative `servers` reach Swagger UI as absolute URLs.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { fakeVscode, makeContext, startServer } from "../helpers/harness";
+import { fakeVscode, makeContext, shownSpec, startServer } from "../helpers/harness";
 import * as ext from "../../src/extension";
 
 const spec = (title: string, tag: string, extra: object = {}) =>
@@ -86,10 +86,8 @@ test("relative servers are made absolute (against the spec URL) before reaching 
   ext.activate(makeContext().context);
   const [root] = await rec.treeProvider.getChildren();
   await rec.commands["swaggerViewer.openSwaggerUI"](root);
-  const html = rec.htmlSets[rec.htmlSets.length - 1];
-  const servers = JSON.parse(html.match(/const spec = (\{.*?\});\n/s)![1]).servers;
   assert.deepEqual(
-    servers.map((s: any) => s.url),
+    shownSpec(rec).servers.map((s: any) => s.url),
     [`${srv.origin}/api/v1`, "https://abs.example.com"]
   );
 });

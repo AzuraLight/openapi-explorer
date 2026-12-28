@@ -8,6 +8,7 @@ import * as zlib from "node:zlib";
 import { URL } from "node:url";
 import { promisify } from "node:util";
 import { HttpsProxyAgent } from "https-proxy-agent";
+import { t } from "../l10n";
 import type { Fetcher, HttpResponse } from "../types";
 
 const gunzip = promisify(zlib.gunzip);
@@ -34,6 +35,7 @@ interface RequestInput {
 }
 
 interface RequestResult {
+  url: string; // the one that answered: after redirects, the last
   status: number;
   contentType: string;
   headers: Record<string, string>;
@@ -105,7 +107,11 @@ export function caBundle(caCertPath?: string): string[] | undefined {
       pem = fs.readFileSync(caCertPath, "utf8");
     } catch (e) {
       throw new Error(
-        `Cannot read the CA certificate file (swaggerViewer.caCertPath): ${caCertPath} — ${(e as Error).message}`
+        t(
+          "Cannot read the CA certificate file (swaggerViewer.caCertPath): {0} — {1}",
+          caCertPath,
+          (e as Error).message
+        )
       );
     }
     const extra = process.env.NODE_EXTRA_CA_CERTS;
@@ -167,7 +173,7 @@ export function clearHttpCaches(): void {
   caCache.clear();
 }
 
-const tooLarge = (url: string) => new Error(`Response too large (>${MAX_BODY_BYTES} bytes): ${url}`);
+const tooLarge = (url: string) => new Error(t("Response too large (>{0} bytes): {1}", MAX_BODY_BYTES, url));
 
 const MAX_CODINGS = 5; // same limit as Node's fetch
 
@@ -185,7 +191,8 @@ function decoderOf(coding: string, bytes: Buffer) {
 async function decodeBody(received: Buffer, encoding: string | undefined, url: string): Promise<Buffer> {
   if (!encoding || !received.length) return received;
   const codings = encoding.split(",").map((c) => c.trim().toLowerCase());
-  if (codings.length > MAX_CODINGS) throw new Error(`Too many content codings (${codings.length}): ${url}`);
+  if (codings.length > MAX_CODINGS)
+    throw new Error(t("Too many content codings ({0}): {1}", codings.length, url));
   if (!codings.every((c) => /^(gzip|x-gzip|deflate|br)$/.test(c))) return received;
   let bytes = received;
   for (const coding of codings.reverse()) {
@@ -193,7 +200,7 @@ async function decodeBody(received: Buffer, encoding: string | undefined, url: s
       bytes = await decoderOf(coding, bytes)(bytes, { maxOutputLength: MAX_BODY_BYTES });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") throw tooLarge(url);
-      throw new Error(`Cannot decode the ${coding} response (${(e as Error).message}): ${url}`);
+      throw new Error(t("Cannot decode the {0} response ({1}): {2}", coding, (e as Error).message, url));
     }
   }
   return bytes;
@@ -208,7 +215,7 @@ export function request(opts: HttpOptions, input: RequestInput, redirectsLeft = 
     try {
       target = new URL(input.url);
     } catch {
-      reject(new Error(`Invalid URL: ${input.url}`));
+      reject(new Error(t("Invalid URL: {0}", input.url)));
       return;
     }
     const isHttps = target.protocol === "https:";
@@ -246,7 +253,7 @@ export function request(opts: HttpOptions, input: RequestInput, redirectsLeft = 
         try {
           nextUrl = new URL(res.headers.location, target);
         } catch {
-          reject(new Error(`Invalid redirect location "${res.headers.location}": ${input.url}`));
+          reject(new Error(t('Invalid redirect location "{0}": {1}', res.headers.location, input.url)));
           return;
         }
         // For cross-origin redirects, strip auth/cookie headers to prevent token leakage.
@@ -291,6 +298,7 @@ export function request(opts: HttpOptions, input: RequestInput, redirectsLeft = 
         decodeBody(Buffer.concat(chunks), res.headers["content-encoding"], input.url).then((bodyBytes) => {
           let text: string | undefined;
           resolve({
+            url: target.href,
             status,
             contentType: String(res.headers["content-type"] || ""),
             headers: flatHeaders,
@@ -302,7 +310,9 @@ export function request(opts: HttpOptions, input: RequestInput, redirectsLeft = 
         }, reject);
       });
     });
-    req.setTimeout(timeout, () => req.destroy(new Error(`Request timed out (${timeout}ms): ${input.url}`)));
+    req.setTimeout(timeout, () =>
+      req.destroy(new Error(t("Request timed out ({0}ms): {1}", timeout, input.url)))
+    );
     req.on("error", reject);
     if (bodyBuf) req.write(bodyBuf);
     req.end();
@@ -318,6 +328,7 @@ export function createHttpFetcher(opts: HttpOptions = {}): Fetcher {
       status: r.status,
       contentType: r.contentType,
       body: r.body,
+      url: r.url,
     };
   };
 }

@@ -2,32 +2,31 @@ import * as vscode from "vscode";
 import { specEntries } from "./apis/registry";
 import { migrateLegacyToken } from "./auth/credentials";
 import { copyForNode } from "./codegen/copyCode";
+import { setTranslate } from "./l10n";
 import { clearHttpCaches } from "./network/http";
 import { searchEndpoints } from "./search/searchEndpoints";
 import { addSpecFile } from "./settings/addSpecFile";
 import { createApiSettings } from "./settings/apiSettings";
-import { specCache } from "./spec/specStore";
+import { forgetSpecs, knownSpecUrls, specCache } from "./spec/specStore";
 import { watchSpecFiles } from "./spec/specWatcher";
 import { openOperation, openSpec, redrawShown } from "./swaggerUi/openOperation";
 import { SwaggerTreeProvider, type Node } from "./tree/apiTree";
 import { pickSpecUrl } from "./tree/pickSpecUrl";
 
 export function activate(context: vscode.ExtensionContext): void {
+  setTranslate((message, ...args) => vscode.l10n.t(message, ...args));
   const provider = new SwaggerTreeProvider(context);
   const treeView = vscode.window.createTreeView("swaggerExplorer", { treeDataProvider: provider });
   // Everything (Refresh, connection settings changed): specs, HTTP agents and CA files.
   const resetCaches = () => {
-    specCache.clear();
+    forgetSpecs();
     clearHttpCaches();
     provider.refresh();
   };
   // Only some APIs (one saved or removed, or credentials of one host changed): the others keep their
-  // loaded specs. A springdoc API also forgets its groups.
+  // loaded specs.
   const forgetApis = (urls: string[]) => {
-    for (const url of urls) {
-      for (const g of specCache.get(url)?.groups || []) specCache.delete(g.url);
-      specCache.delete(url);
-    }
+    forgetSpecs(urls);
     provider.refresh();
   };
   const releaseWatchers = watchSpecFiles(context, (urls) => {
@@ -75,6 +74,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("swaggerViewer.refresh", async () => {
       resetCaches();
       vscode.window.showInformationMessage(vscode.l10n.t("Swagger refreshed."));
+      await redrawShown(context);
     }),
 
     vscode.commands.registerCommand("swaggerViewer.openInBrowser", async (arg?: Node) => {
@@ -106,7 +106,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (connection) return resetCaches();
       const live = new Set(specEntries().map((x) => x.url));
       for (const u of live) for (const g of specCache.get(u)?.groups || []) live.add(g.url);
-      forgetApis([...specCache.keys()].filter((u) => !live.has(u)));
+      forgetApis(knownSpecUrls().filter((u) => !live.has(u)));
       releaseWatchers();
     })
   );

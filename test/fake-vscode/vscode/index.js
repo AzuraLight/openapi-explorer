@@ -19,6 +19,7 @@ const fresh = () => ({
   clipboard: "",
   selection: [], // TreeView.selection
   revealed: [], // elements passed to TreeView.reveal
+  configListeners: [], // workspace.onDidChangeConfiguration; not called by update()
   watchers: [], // workspace.createFileSystemWatcher: { pattern, fire(kind), disposed }
 });
 const rec = (global.__rec = fresh());
@@ -195,7 +196,7 @@ module.exports = {
   workspace: {
     getConfiguration: cfgGet,
     createFileSystemWatcher,
-    onDidChangeConfiguration: () => ({ dispose() {} }),
+    onDidChangeConfiguration: (f) => (rec.configListeners.push(f), { dispose() {} }),
     workspaceFolders: undefined,
   },
   env: {

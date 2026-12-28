@@ -38,7 +38,12 @@ export interface RecordedRequest {
   body: Buffer;
 }
 
-export type Route = (req: RecordedRequest) => { status?: number; type?: string; body: string | Buffer };
+interface RouteResponse {
+  status?: number;
+  type?: string;
+  body: string | Buffer;
+}
+export type Route = (req: RecordedRequest) => RouteResponse | Promise<RouteResponse>;
 
 export interface TestServer {
   origin: string;
@@ -52,7 +57,7 @@ export function startServer(routes: Record<string, Route>, host = "127.0.0.1"): 
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => chunks.push(c));
-    req.on("end", () => {
+    req.on("end", async () => {
       const rr: RecordedRequest = {
         method: req.method || "",
         url: req.url || "",
@@ -66,7 +71,7 @@ export function startServer(routes: Record<string, Route>, host = "127.0.0.1"): 
         res.end();
         return;
       }
-      const r = route(rr);
+      const r = await route(rr);
       res.statusCode = r.status ?? 200;
       res.setHeader("content-type", r.type ?? "application/json");
       res.end(r.body);
@@ -96,6 +101,10 @@ export async function waitFor(cond: () => unknown, timeoutMs = 2000): Promise<vo
     await new Promise((r) => setTimeout(r, 10));
   }
 }
+
+// The spec in the Swagger UI page drawn last.
+export const shownSpec = (rec: any) =>
+  JSON.parse(rec.htmlSets.at(-1).match(/const spec = (\{.*?\});\n/s)![1]);
 
 export function hostOf(origin: string): string {
   return new URL(origin).host;

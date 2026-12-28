@@ -5,6 +5,7 @@
 import * as vscode from "vscode";
 import { originOf } from "../apis/url";
 import { request as httpRequest, stripSensitiveHeaders, type HttpOptions } from "../network/http";
+import { withWebhooksInlined } from "../spec/model";
 import { absoluteServerTemplate } from "../spec/servers";
 import type { OpenApiSpec } from "../types";
 import { makeNonce } from "../webview/nonce";
@@ -35,7 +36,7 @@ export function openSwaggerUi(
   focus?: FocusTarget
 ): void {
   currentHttpOptions = httpOptions;
-  const specWithServers = ensureServers(spec, baseUrl);
+  const specWithServers = ensureServers(withWebhooksInlined(spec), baseUrl);
   const base = originOf(baseUrl) ?? baseUrl;
   const mediaRoot = vscode.Uri.joinPath(context.extensionUri, "media", "swagger-ui");
 
@@ -45,9 +46,9 @@ export function openSwaggerUi(
       "swaggerUi",
       title,
       { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-      // retainContextWhenHidden "has high memory overhead"; getState/setState is "the preferred way"
-      // (https://code.visualstudio.com/api/extension-guides/webview). The page saves what is being viewed.
-      { enableScripts: true, retainContextWhenHidden: false, localResourceRoots: [mediaRoot] }
+      // The page stays alive in a background tab: Try it out inputs and responses are kept until the tab is
+      // closed. That costs memory for one page at most, since there is only one panel.
+      { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [mediaRoot] }
     );
     panel.onDidDispose(() => {
       panel = null;
@@ -162,11 +163,15 @@ function render(
   <link rel="stylesheet" href="${asset("swagger-ui.css")}" />
   <style nonce="${nonce}">
     body { margin: 0; background: #fff; }
+    html.dark-mode body { background: #1c2022; } /* swagger-ui.css's own html.dark-mode background */
     .topbar { display: none; }
     /* VS Code's default webview styles color every <code> with --vscode-textPreformat-foreground
        (#3b3b3b in Light Modern). Swagger UI colors its dark <pre> blocks but not the <code> inside,
        so response JSON turned dark-on-dark. Let it inherit the <pre>'s color. */
     #swagger-ui pre code { color: inherit; }
+    /* swagger-ui.css pads code within a sentence by 5px above and below, more than the line has room for:
+       its background, opaque in dark mode, covered the text of the line above. */
+    #swagger-ui :is(.markdown, .renderedMarkdown) :not(pre) > code { padding-block: 1px; }
   </style>
 </head>
 <body>
@@ -175,12 +180,29 @@ function render(
   <script nonce="${nonce}" src="${asset("swagger-ui-standalone-preset.js")}"></script>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
+
+    // Swagger UI's dark mode follows the VS Code theme, which is a class of <body> (a light high-contrast
+    // theme has vscode-high-contrast too). <html> is watched as well: Swagger UI's top bar, hidden here,
+    // sets dark-mode by the OS theme when it starts.
+    function applyTheme() {
+      const c = document.body.classList;
+      const dark = c.contains("vscode-dark") || (c.contains("vscode-high-contrast") && !c.contains("vscode-high-contrast-light"));
+      const html = document.documentElement.classList;
+      if (html.contains("dark-mode") !== dark) html.toggle("dark-mode", dark);
+    }
+    applyTheme();
+    for (const el of [document.body, document.documentElement])
+      new MutationObserver(applyTheme).observe(el, { attributes: true, attributeFilter: ["class"] });
+
     // Configured headers and the stored credential are added by the extension for each request
     // (handleMessage), from the settings current at that moment — never written into this page.
 
     // Proxy Try it out calls (arbitrary API origin) through the extension (node) to bypass CORS.
     const origFetch = window.fetch.bind(window);
     const pending = new Map();
+    // Request ids differ from page to page: a redrawn page must not take the answer to a request of the
+    // page before it.
+    const page = "${makeNonce()}";
     let seq = 0;
     window.fetch = function (input, init) {
       const url = typeof input === "string" ? input : input && input.url;
@@ -196,7 +218,7 @@ function render(
       };
       collect(req.headers);
       collect(init && init.headers);
-      const id = ++seq;
+      const id = page + ++seq;
       return serializeBody(input, init, method, headers).then(
         (body) =>
           new Promise((resolve, reject) => {
@@ -270,10 +292,13 @@ function render(
     // Scroll to and expand the operation/model selected in the tree (poll briefly since rendering is async).
     // Tags and the Models section start collapsed (docExpansion "none"), and Swagger UI renders their
     // content only when opened — so open the section first.
+    let timer; // of the last selection: an earlier one that is still waiting must not scroll away from it
     function doFocus(focus) {
       if (!focus) return;
+      clearInterval(timer);
       let n = 0;
-      const timer = setInterval(() => {
+      let toggled = false;
+      timer = setInterval(() => {
         n++;
         let el = null;
         if (focus.kind === "operation") {
@@ -289,14 +314,20 @@ function render(
           }
         }
         if (el) {
-          clearInterval(timer);
-          // Kept by VS Code while the panel is hidden; restored when it is shown again.
+          // Kept by VS Code when the page is redrawn (Refresh, a changed spec file).
           vscode.setState({ focus });
-          if (focus.kind === "operation" && !el.classList.contains("is-open")) {
-            // swagger-ui 5 toggles on this button; the .opblock-summary container has no handler.
-            const ctl = el.querySelector(".opblock-summary-control");
-            if (ctl) ctl.click();
+          if (focus.kind === "operation") {
+            if (!toggled && !el.classList.contains("is-open")) {
+              // swagger-ui 5 toggles on this button; the .opblock-summary container has no handler.
+              const ctl = el.querySelector(".opblock-summary-control");
+              if (ctl) ctl.click();
+            }
+            toggled = true;
+            // Until its content is there, the page may be too short to scroll the operation to the top.
+            const body = el.querySelector(".opblock-body");
+            if ((!body || body.querySelector(".opblock-loading-animation")) && n <= 25) return;
           }
+          clearInterval(timer);
           el.scrollIntoView({ behavior: "smooth", block: "start" });
         } else if (n > 25) {
           clearInterval(timer);
@@ -305,7 +336,7 @@ function render(
     }
 
     const spec = ${specJson};
-    // A focus from the tree wins; otherwise what was being viewed before the panel was hidden.
+    // A focus from the tree wins; otherwise what was being viewed before the page was redrawn.
     const initialFocus = ${focusJson} || (vscode.getState() || {}).focus || null;
     window.ui = SwaggerUIBundle({
       spec,

@@ -17,9 +17,36 @@ export function setOnSpecLoaded(f: (url: string) => void): void {
   onSpecLoaded = f;
 }
 
+// URLs of springdoc groups seen so far, which are specs themselves. Kept when specs are forgotten: a group
+// that no longer answers must not be replaced by what discovery finds from its URL (another group).
+const groupUrls = new Set<string>();
+
+// Loads that are running (keyed by input URL): whoever needs the same spec meanwhile waits for that one.
+const loading = new Map<string, Promise<ResolveResult>>();
+
 export function storeSpec(url: string, res: ResolveResult): void {
+  loading.delete(url);
   specCache.set(url, res);
+  for (const g of res.groups || []) groupUrls.add(g.url);
+  // springdoc groups: the primary group's spec is already here — its group node must not fetch it again.
+  if (res.groups && res.groups.length > 1 && !specCache.has(res.specUrl)) {
+    specCache.set(res.specUrl, { ...res, groups: undefined });
+  }
   onSpecLoaded(url);
+}
+
+// URLs of the specs that are loaded or being loaded.
+export const knownSpecUrls = (): string[] => [...specCache.keys(), ...loading.keys()];
+
+// Forget these specs (a springdoc API also forgets its groups), or all of them. A load that is still
+// running was started with the old settings: its result is not kept.
+export function forgetSpecs(urls: string[] = knownSpecUrls()): void {
+  for (const url of urls) {
+    for (const u of [url, ...(specCache.get(url)?.groups || []).map((g) => g.url)]) {
+      specCache.delete(u);
+      loading.delete(u);
+    }
+  }
 }
 
 export async function ensureSpec(
@@ -27,14 +54,26 @@ export async function ensureSpec(
   url: string,
   force = false
 ): Promise<ResolveResult> {
-  if (!force && specCache.has(url)) return specCache.get(url)!;
-  const res = await resolveSpec(url, { fetcher: specFetcher(context, url) });
-  storeSpec(url, res);
-  // springdoc groups: the primary group's spec is already here — its group node must not fetch it again.
-  if (res.groups && res.groups.length > 1 && !specCache.has(res.specUrl)) {
-    specCache.set(res.specUrl, { ...res, groups: undefined });
+  if (!force) {
+    const known = specCache.get(url) ?? loading.get(url);
+    if (known) return known;
   }
-  return res;
+  const load = resolveSpec(url, { fetcher: specFetcher(context, url), isSpec: groupUrls.has(url) });
+  loading.set(url, load);
+  // What replaced this load while it was running (Refresh, saved settings), if anything did.
+  const newer = () => (loading.get(url) === load ? undefined : (specCache.get(url) ?? loading.get(url)));
+  try {
+    const res = await load;
+    if (loading.get(url) !== load) return newer() ?? res;
+    storeSpec(url, res);
+    return res;
+  } catch (e) {
+    const replaced = newer();
+    if (replaced) return replaced;
+    throw e;
+  } finally {
+    if (loading.get(url) === load) loading.delete(url);
+  }
 }
 
 // ensureSpec for a command: a failure is shown to the user and returns undefined.

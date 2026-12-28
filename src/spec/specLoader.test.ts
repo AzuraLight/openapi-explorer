@@ -4,14 +4,14 @@ import { candidateUrls, resolveSpec } from "./specLoader";
 import type { Fetcher, HttpResponse } from "../types";
 
 test("candidateUrls includes NestJS -json and common spec paths", () => {
-  const cands = candidateUrls("https://gw.example.com/api-docs");
+  const cands = candidateUrls("https://gw.example.com/api-docs", "https://gw.example.com");
   assert.ok(cands.includes("https://gw.example.com/api-docs-json"));
   assert.ok(cands.includes("https://gw.example.com/v3/api-docs"));
   assert.ok(cands.includes("https://gw.example.com/swagger.json"));
 });
 
 test("candidateUrls excludes petstore default", () => {
-  const cands = candidateUrls("https://petstore.swagger.io/v2/swagger.json");
+  const cands = candidateUrls("https://petstore.swagger.io/v2/swagger.json", "https://petstore.swagger.io");
   assert.equal(cands.length, 0);
 });
 

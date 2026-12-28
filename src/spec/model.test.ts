@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { genFetchClient, genAxiosClient } from "../codegen/genClient";
 import { genCurl } from "../codegen/genCurl";
 import { genTsForModel, genTsForEndpoint } from "../codegen/genTypes";
-import { groupByTag, endpointDetail, operationOf, shortType, successResponseSchema } from "./model";
+import { responseOf } from "../codegen/requestBody";
+import { groupByTag, endpointDetail } from "./model";
 import type { OpenApiSpec } from "../types";
 
 // Mini spec with an envelope response ({ success, data: Dto })
@@ -65,14 +66,9 @@ test("endpointDetail extracts params; the success response schema is the envelop
   const d = endpointDetail(spec, "/learners/{id}", "GET")!;
   assert.equal(d.parameters[0].name, "id");
   assert.equal(d.parameters[0].in, "path");
-  assert.match(shortType(successResponseSchema(spec, operationOf(spec, d))), /LearnerDto/);
-});
-
-test("shortType shows the original spec type (only the TS generator normalizes integer to number)", () => {
-  assert.equal(
-    shortType(spec.components!.schemas!.LearnerDto),
-    "{ id: string; name: string; tags: TagDto[]; count: integer }"
-  );
+  assert.deepEqual(responseOf(spec, d).schema?.properties?.data, {
+    $ref: "#/components/schemas/LearnerDto",
+  });
 });
 
 test("genTsForModel emits interface + dependent model", () => {
@@ -103,7 +99,7 @@ test("genFetchClient builds typed fetch function with path template", () => {
   const code = genFetchClient(spec, d, "https://api.example.com/api-docs");
   assert.match(code, /export async function/);
   assert.match(code, /id: string/);
-  assert.match(code, /https:\/\/api\.example\.com\/learners\/\$\{id\}/);
+  assert.match(code, /https:\/\/api\.example\.com\/learners\/\$\{encodeURIComponent\(id\)\}/);
   assert.match(code, /await fetch\(/);
   assert.match(code, /export interface LearnerDto/);
 });
@@ -113,5 +109,5 @@ test("genAxiosClient builds axios function", () => {
   const code = genAxiosClient(spec, d, "https://api.example.com/api-docs");
   assert.match(code, /import axios from "axios"/);
   assert.match(code, /await axios\.get</);
-  assert.match(code, /https:\/\/api\.example\.com\/learners\/\$\{id\}/);
+  assert.match(code, /https:\/\/api\.example\.com\/learners\/\$\{encodeURIComponent\(id\)\}/);
 });

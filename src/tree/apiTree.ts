@@ -2,16 +2,20 @@ import * as vscode from "vscode";
 import { specEntries, type SpecConfig } from "../apis/registry";
 import { hostOf } from "../apis/url";
 import { readBasicAuthMap, readTokenMap } from "../auth/credentials";
-import { groupByTag } from "../spec/model";
+import { groupByTag, listWebhooks } from "../spec/model";
 import { getSchemas, type ResolveResult } from "../spec/specLoader";
 import { ensureSpec } from "../spec/specStore";
+import type { EndpointSummary } from "../types";
+
+export const WEBHOOKS = "Webhooks"; // as in Swagger UI, not translated
 
 export type Node = vscode.TreeItem & {
   _specUrl?: string;
   _tag?: string;
   _models?: boolean;
+  _webhooks?: boolean;
   _specNode?: boolean;
-  _kind?: "endpoint" | "model";
+  _kind?: "endpoint" | "webhook" | "model";
   _path?: string;
   _method?: string;
   _operationId?: string;
@@ -120,28 +124,9 @@ export class SwaggerTreeProvider implements vscode.TreeDataProvider<Node> {
         return it;
       });
     }
-    if (element._tag) {
-      const eps = groupByTag(spec).get(element._tag) || [];
-      return eps.map((e) => {
-        const it: Node = new vscode.TreeItem(`${e.method} ${e.path}`, vscode.TreeItemCollapsibleState.None);
-        it.tooltip = e.summary;
-        it.description = e.summary;
-        it.iconPath = methodIcon(e.method);
-        it.contextValue = "endpoint";
-        it._specUrl = url;
-        it._kind = "endpoint";
-        it._path = e.path;
-        it._method = e.method;
-        it._tag = e.tag;
-        it._operationId = e.operationId;
-        it.command = {
-          command: "swaggerViewer.openOperation",
-          title: "open",
-          arguments: [it],
-        };
-        return it;
-      });
-    }
+    if (element._webhooks) return listWebhooks(spec).map((e) => operationNode(url, e, "webhook", WEBHOOKS));
+    const tag = element._tag;
+    if (tag) return (groupByTag(spec).get(tag) || []).map((e) => operationNode(url, e, "endpoint", tag));
     return [];
   }
 
@@ -176,6 +161,16 @@ export class SwaggerTreeProvider implements vscode.TreeDataProvider<Node> {
       t._specUrl = url;
       nodes.push(t);
     }
+    // Between the tags and the models, as in Swagger UI.
+    const webhookCount = listWebhooks(spec).length;
+    if (webhookCount) {
+      const w: Node = new vscode.TreeItem(WEBHOOKS, vscode.TreeItemCollapsibleState.Collapsed);
+      w.description = `${webhookCount}`;
+      w.iconPath = new vscode.ThemeIcon("symbol-event");
+      w._webhooks = true;
+      w._specUrl = url;
+      nodes.push(w);
+    }
     const modelCount = Object.keys(getSchemas(spec)).length;
     if (modelCount) {
       const m: Node = new vscode.TreeItem("Models", vscode.TreeItemCollapsibleState.Collapsed);
@@ -187,6 +182,30 @@ export class SwaggerTreeProvider implements vscode.TreeDataProvider<Node> {
     }
     return nodes;
   }
+}
+
+// An endpoint (listed under `tag`) or a webhook; also what a search result opens.
+export function operationNode(
+  specUrl: string,
+  e: EndpointSummary,
+  kind: "endpoint" | "webhook",
+  tag: string
+): Node {
+  const it: Node = new vscode.TreeItem(`${e.method} ${e.path}`, vscode.TreeItemCollapsibleState.None);
+  it.tooltip = e.summary;
+  it.description = e.summary;
+  it.iconPath = methodIcon(e.method);
+  // package.json menus: webhooks have no copy commands; TRACE has no fetch/axios ones (fetch refuses it —
+  // https://fetch.spec.whatwg.org/#forbidden-method — and axios has no trace()).
+  it.contextValue = kind === "endpoint" && e.method === "TRACE" ? "endpointTrace" : kind;
+  it._specUrl = specUrl;
+  it._kind = kind;
+  it._path = e.path;
+  it._method = e.method;
+  it._tag = tag;
+  it._operationId = e.operationId;
+  it.command = { command: "swaggerViewer.openOperation", title: "open", arguments: [it] };
+  return it;
 }
 
 // Select and expand the node of the registered API whose URL matches.

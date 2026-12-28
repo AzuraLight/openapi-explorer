@@ -6,30 +6,19 @@
 // Env: EXPAND / CLICK — tree labels to expand / methods to click, "|"-separated.
 import * as path from "node:path";
 import type { Page } from "@playwright/test";
-import { launchVSCode, E2E_ROOT, sleep } from "./vscode";
+import { findFrame, launchVSCode, E2E_ROOT, sleep } from "./vscode";
 import { startSampleGateway } from "../fixtures/sample-gateway";
 
-async function webviewState(win: Page) {
-  for (const f of win.frames()) {
-    const r = await f
-      .evaluate(() => {
-        if (!document.getElementById("swagger-ui")) return null;
-        const open = [...document.querySelectorAll(".opblock.is-open")].map((o) => ({
-          id: o.id,
-          top: Math.round(o.getBoundingClientRect().top),
-        }));
-        return {
-          y: Math.round(scrollY),
-          max: document.documentElement.scrollHeight - innerHeight,
-          h: innerHeight,
-          open,
-        };
-      })
-      .catch(() => null);
-    if (r) return r;
-  }
-  return null;
-}
+const webviewState = async (win: Page) =>
+  (await findFrame(win, "#swagger-ui"))?.evaluate(() => ({
+    y: Math.round(scrollY),
+    max: document.documentElement.scrollHeight - innerHeight,
+    h: innerHeight,
+    open: [...document.querySelectorAll(".opblock.is-open")].map((o) => ({
+      id: o.id,
+      top: Math.round(o.getBoundingClientRect().top),
+    })),
+  }));
 
 (async () => {
   const gw = await startSampleGateway(0, "127.0.0.1", "ko"); // Korean tags: names with spaces

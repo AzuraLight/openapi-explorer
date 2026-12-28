@@ -5,7 +5,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Page } from "@playwright/test";
-import { launchVSCode, E2E_ROOT, sleep } from "./vscode";
+import { findFrame, launchVSCode, E2E_ROOT, sleep } from "./vscode";
 
 const dir = path.join(E2E_ROOT, "ws", "api");
 const specFile = path.join(dir, "openapi.json");
@@ -19,17 +19,8 @@ const spec = (field: string) =>
 
 // The spec embedded in the Swagger UI page script (model fields stay collapsed in the rendered UI).
 async function embeddedSpec(win: Page): Promise<string> {
-  for (const f of win.frames()) {
-    const t = await f
-      .evaluate(() =>
-        document.getElementById("swagger-ui")
-          ? [...document.scripts].map((s) => s.textContent || "").join("\n")
-          : null
-      )
-      .catch(() => null);
-    if (t) return t;
-  }
-  return "";
+  const f = await findFrame(win, "#swagger-ui");
+  return f ? f.evaluate(() => [...document.scripts].map((s) => s.textContent || "").join("\n")) : "";
 }
 
 (async () => {

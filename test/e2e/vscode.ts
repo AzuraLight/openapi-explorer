@@ -3,7 +3,7 @@
 //
 // The profile lives in ~/Library/Caches/oae-e2e: VS Code's IPC socket path must stay under
 // 103 characters, which rules out long temp directories.
-import { chromium, type Browser, type Page } from "@playwright/test";
+import { chromium, type Browser, type Frame, type Page } from "@playwright/test";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -15,6 +15,28 @@ const BIN = process.env.VSCODE_BIN || "/Applications/Visual Studio Code.app/Cont
 const PORT = 9339;
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Webview pages live in nested iframes: the frame that has this element now, or null.
+export async function findFrame(win: Page, selector: string): Promise<Frame | null> {
+  for (const f of win.frames()) {
+    const n = await f
+      .locator(selector)
+      .count()
+      .catch(() => 0);
+    if (n) return f;
+  }
+  return null;
+}
+
+// The same, waiting up to 10 s for it.
+export async function frameWith(win: Page, selector: string): Promise<Frame> {
+  for (let i = 0; i < 40; i++) {
+    const f = await findFrame(win, selector);
+    if (f) return f;
+    await sleep(250);
+  }
+  throw new Error(`no frame with ${selector}`);
+}
 
 export interface VSCodeSession {
   win: Page;

@@ -1,7 +1,8 @@
-import { resolveRef } from "./specLoader";
+import { refPath, resolveRef } from "./specLoader";
 import type {
   OpenApiSpec,
-  Schema,
+  MediaType,
+  ServerObject,
   Operation,
   Parameter,
   ResponseObject,
@@ -9,44 +10,50 @@ import type {
   EndpointDetail,
 } from "../types";
 
-const HTTP_METHODS = ["get", "post", "put", "patch", "delete", "head", "options"];
+const HTTP_METHODS = ["get", "post", "put", "patch", "delete", "head", "options", "trace"];
 
+// The model a $ref names: #/components/schemas/X or #/definitions/X. null when it points at anything else,
+// also inside a model.
 export function refName(ref: string | undefined): string | null {
-  return typeof ref === "string" ? (ref.split("/").pop() ?? null) : null;
+  const path = refPath(ref);
+  const where = path?.slice(0, -1).join("/");
+  return path && (where === "components/schemas" || where === "definitions") ? path[path.length - 1] : null;
 }
 
-// Short type notation (refs show only the model name, inline objects are expanded shallowly)
-export function shortType(schema?: Schema): string {
-  if (!schema) return "any";
-  if (schema.$ref) return refName(schema.$ref) ?? "any";
-  if (schema.allOf) return schema.allOf.map(shortType).join(" & ");
-  if (schema.oneOf) return schema.oneOf.map(shortType).join(" | ");
-  if (schema.anyOf) return schema.anyOf.map(shortType).join(" | ");
-  if (schema.type === "array") return `${shortType(schema.items)}[]`;
-  if (schema.enum) return schema.enum.map((e) => JSON.stringify(e)).join(" | ");
-  if ((schema.type === "object" || !schema.type) && schema.properties) {
-    const parts = Object.entries(schema.properties).map(([k, v]) => `${k}: ${shortType(v)}`);
-    return `{ ${parts.join("; ")} }`;
-  }
-  return schema.type || "object";
-}
-
-export function listEndpoints(spec: OpenApiSpec): EndpointSummary[] {
+function listOperations(spec: OpenApiSpec, items: OpenApiSpec["paths"]): EndpointSummary[] {
   const out: EndpointSummary[] = [];
-  for (const [path, methods] of Object.entries(spec.paths || {})) {
-    for (const [method, op] of Object.entries(methods)) {
-      if (!HTTP_METHODS.includes(method)) continue;
+  for (const [path, item] of Object.entries(items || {})) {
+    for (const [method, op] of Object.entries(resolvePathItem(spec, item) || {})) {
+      // Swagger 2.0 has no TRACE, and Swagger UI does not show it there.
+      if (!HTTP_METHODS.includes(method) || (method === "trace" && spec.swagger)) continue;
+      if (!op || typeof op !== "object") continue;
       const o = op as Operation;
+      const tags = [...new Set((Array.isArray(o.tags) ? o.tags : []).filter(Boolean))];
       out.push({
         method: method.toUpperCase(),
         path,
-        tag: (o.tags || [])[0] || "Other",
+        tags: tags.length ? tags : ["Other"],
         summary: o.summary || "",
         operationId: o.operationId,
       });
     }
   }
   return out;
+}
+
+export const listEndpoints = (spec: OpenApiSpec): EndpointSummary[] => listOperations(spec, spec.paths);
+
+const isBefore31 = (spec: OpenApiSpec) => /^3\.0\./.test(spec.openapi || "") || !!spec.swagger;
+
+// The path of a webhook is its name. Webhooks exist since OpenAPI 3.1.
+export const listWebhooks = (spec: OpenApiSpec): EndpointSummary[] =>
+  isBefore31(spec) ? [] : listOperations(spec, spec.webhooks);
+
+// Swagger UI 5.32.6 resolves a $ref Path Item under `paths`, but leaves out a webhook that is a $ref.
+export function withWebhooksInlined(spec: OpenApiSpec): OpenApiSpec {
+  if (!spec.webhooks) return spec;
+  const webhooks = Object.entries(spec.webhooks).map(([name, item]) => [name, resolvePathItem(spec, item)]);
+  return { ...spec, webhooks: Object.fromEntries(webhooks) };
 }
 
 // Computed once per loaded spec object: expanding many tags must not regroup every endpoint each time.
@@ -56,59 +63,98 @@ export function groupByTag(spec: OpenApiSpec): Map<string, EndpointSummary[]> {
   if (cached) return cached;
   const groups = new Map<string, EndpointSummary[]>();
   for (const e of listEndpoints(spec)) {
-    if (!groups.has(e.tag)) groups.set(e.tag, []);
-    groups.get(e.tag)!.push(e);
+    for (const tag of e.tags) {
+      if (!groups.has(tag)) groups.set(tag, []);
+      groups.get(tag)!.push(e);
+    }
   }
   groupCache.set(spec, groups);
   return groups;
 }
 
-// Resolve a Reference Object. Its own summary/description override the target's
-// (OAS 3.1 Reference Object: "SHOULD override that of the referenced component").
+// Resolve a Reference Object, also when it leads to another one. Its own summary/description override the
+// target's (OAS 3.1 Reference Object: "SHOULD override that of the referenced component").
 export function deref<T extends object>(spec: OpenApiSpec, obj: T & { $ref?: string }): T {
-  if (!obj || !obj.$ref) return obj;
+  return derefFrom(spec, obj, new Set());
+}
+
+// seen: the references followed so far (a circle ends there).
+function derefFrom<T extends object>(spec: OpenApiSpec, obj: T & { $ref?: string }, seen: Set<string>): T {
+  if (!obj?.$ref || seen.has(obj.$ref)) return obj;
+  seen.add(obj.$ref);
   const target = resolveRef(spec, obj.$ref) as T | null;
   if (!target) return obj;
   const o = obj as { summary?: string; description?: string };
   return {
-    ...target,
+    ...derefFrom(spec, target, seen),
     ...(o.summary !== undefined ? { summary: o.summary } : {}),
     ...(o.description !== undefined ? { description: o.description } : {}),
   };
 }
 
-export function operationOf(spec: OpenApiSpec, detail: EndpointDetail): Operation | undefined {
-  return spec.paths?.[detail.path]?.[detail.method.toLowerCase()] as Operation | undefined;
+type PathItem = Record<string, any>;
+
+// A Path Item may itself be a $ref (OAS #pathItemRef) with more fields next to it. Of a field in both, Swagger
+// UI 5.32.6 shows the one next to the $ref for OpenAPI 3.1, and the referenced one before.
+function resolvePathItem(spec: OpenApiSpec, item: PathItem, seen = new Set<string>()): PathItem {
+  if (!item?.$ref || seen.has(item.$ref)) return item;
+  const { $ref, ...own } = item;
+  seen.add($ref);
+  const next = resolveRef(spec, $ref) as PathItem | null;
+  if (!next) return item;
+  const target = resolvePathItem(spec, next, seen);
+  return isBefore31(spec) ? { ...own, ...target } : { ...target, ...own };
+}
+
+const pathItemOf = (spec: OpenApiSpec, path: string) =>
+  spec.paths?.[path] && resolvePathItem(spec, spec.paths[path]);
+
+export function operationOf(
+  spec: OpenApiSpec,
+  detail: Pick<EndpointDetail, "path" | "method">
+): Operation | undefined {
+  return pathItemOf(spec, detail.path)?.[detail.method.toLowerCase()] as Operation | undefined;
 }
 
 // Path-level parameters apply to every operation; an operation parameter with the same
 // name + in overrides it (Swagger 2.0 / OAS #pathItemParameters).
 export function effectiveParameters(spec: OpenApiSpec, path: string, op: Operation): Parameter[] {
   const merged = new Map<string, Parameter>();
-  const pathLevel = (spec.paths?.[path]?.parameters as Parameter[] | undefined) || [];
-  for (const raw of [...pathLevel, ...(op.parameters || [])]) {
-    const p = deref(spec, raw);
-    merged.set(`${p.in}:${p.name}`, p);
+  for (const list of [pathItemOf(spec, path)?.parameters, op.parameters]) {
+    for (const raw of Array.isArray(list) ? list : []) {
+      const p: Parameter | null = deref(spec, raw);
+      // Without a name there is nothing to send it as; a Swagger 2 body does not need one.
+      if (p && (p.name || p.in === "body")) merged.set(`${p.in}:${p.name}`, p);
+    }
   }
   return [...merged.values()];
 }
 
-// Response schema: OpenAPI 3 `content[mime].schema` (first media type), Swagger 2 `schema`.
-function responseSchema(r: ResponseObject): Schema | undefined {
-  if (r.schema) return r.schema;
-  const content = r.content || {};
-  const mime = Object.keys(content)[0];
-  return mime ? content[mime]?.schema : undefined;
+// The first 2xx response with its schema by media type: OpenAPI 3 `content`, Swagger 2 `schema` + `produces`.
+export function successResponse(
+  spec: OpenApiSpec,
+  op: Operation | undefined
+): { code: string; content: Record<string, MediaType> } | undefined {
+  const ok = Object.entries(op?.responses || {}).find(([code]) => code.startsWith("2"));
+  if (!ok) return undefined;
+  const r = deref(spec, ok[1] as ResponseObject) as ResponseObject | null;
+  let content = r?.content || {};
+  if (r?.schema) {
+    const types = op?.produces || spec.produces || [""];
+    content = Object.fromEntries(types.map((type) => [type, { schema: r.schema }]));
+  }
+  return { code: ok[0], content };
 }
 
-// Schema of the first 2xx response (used for the generated response type).
-export function successResponseSchema(spec: OpenApiSpec, op: Operation | undefined): Schema | undefined {
-  const ok = Object.entries(op?.responses || {}).find(([code]) => code.startsWith("2"));
-  return ok ? responseSchema(deref(spec, ok[1] as ResponseObject)) : undefined;
+// Where an operation is sent: its own `servers`, or else its path's, or else the spec's.
+export function serversOf(spec: OpenApiSpec, detail: Pick<EndpointDetail, "path" | "method">): OpenApiSpec {
+  const own = [operationOf(spec, detail)?.servers, pathItemOf(spec, detail.path)?.servers];
+  const servers = own.find((s) => Array.isArray(s) && s.length) as ServerObject[] | undefined;
+  return servers && !spec.swagger ? { ...spec, servers } : spec;
 }
 
 export function endpointDetail(spec: OpenApiSpec, path: string, method: string): EndpointDetail | null {
-  const op = spec.paths?.[path]?.[method.toLowerCase()] as Operation | undefined;
+  const op = operationOf(spec, { path, method });
   if (!op) return null;
   const parameters = effectiveParameters(spec, path, op)
     .filter((p) => p.in !== "body" && p.in !== "formData")

@@ -1,9 +1,12 @@
 import * as vscode from "vscode";
-import { specEntries } from "../apis/registry";
-import { listEndpoints } from "../spec/model";
+import { specEntries, type SpecConfig } from "../apis/registry";
+import { listEndpoints, listWebhooks } from "../spec/model";
 import { ensureSpec } from "../spec/specStore";
 import { openOperation } from "../swaggerUi/openOperation";
-import type { Node } from "../tree/apiTree";
+import { operationNode, WEBHOOKS, type Node } from "../tree/apiTree";
+import type { EndpointSummary } from "../types";
+
+type Item = vscode.QuickPickItem & { node: Node };
 
 export async function searchEndpoints(context: vscode.ExtensionContext): Promise<void> {
   const configs = specEntries();
@@ -12,40 +15,41 @@ export async function searchEndpoints(context: vscode.ExtensionContext): Promise
     return;
   }
   const multi = configs.length > 1;
-  const items: (vscode.QuickPickItem & { node: Node })[] = [];
-  for (const c of configs) {
+  // Not searched because they did not load: the rest is searched, and the user is told.
+  const failed: string[] = [];
+
+  const itemsOf = async (c: SpecConfig, url: string, group?: string): Promise<Item[]> => {
+    const { spec } = await ensureSpec(context, url);
+    const item = (e: EndpointSummary, kind: "endpoint" | "webhook", tags: string[]): Item => ({
+      label: `${e.method} ${e.path}`,
+      description: e.summary,
+      detail: [multi || group ? c.name : "", group || "", tags.join(", ")].filter(Boolean).join(" · "),
+      node: operationNode(url, e, kind, tags[0]),
+    });
+    return [
+      ...listEndpoints(spec).map((e) => item(e, "endpoint", e.tags)),
+      ...listWebhooks(spec).map((e) => item(e, "webhook", [WEBHOOKS])),
+    ];
+  };
+  const orFailed = (name: string) => (): Item[] => {
+    failed.push(name);
+    return [];
+  };
+  const itemsOfApi = async (c: SpecConfig): Promise<Item[]> => {
     // A spec with springdoc groups is searched group by group.
-    let sources: { url: string; group?: string }[] = [{ url: c.url }];
-    try {
-      const res = await ensureSpec(context, c.url);
-      if (res.groups && res.groups.length > 1)
-        sources = res.groups.map((g) => ({ url: g.url, group: g.name }));
-    } catch {
-      continue; /* if one spec fails, keep searching the rest */
-    }
-    for (const src of sources) {
-      try {
-        const res = await ensureSpec(context, src.url);
-        for (const e of listEndpoints(res.spec)) {
-          const node: Node = new vscode.TreeItem(`${e.method} ${e.path}`);
-          node._specUrl = src.url;
-          node._kind = "endpoint";
-          node._path = e.path;
-          node._method = e.method;
-          node._tag = e.tag;
-          node._operationId = e.operationId;
-          const where = [multi || src.group ? c.name : "", src.group || "", e.tag].filter(Boolean);
-          items.push({
-            label: `${e.method} ${e.path}`,
-            description: e.summary,
-            detail: where.join(" · "),
-            node,
-          });
-        }
-      } catch {
-        /* if one group fails, keep searching the rest */
-      }
-    }
+    const { groups } = await ensureSpec(context, c.url);
+    if (!groups || groups.length < 2) return itemsOf(c, c.url);
+    const found = await Promise.all(
+      groups.map((g) => itemsOf(c, g.url, g.name).catch(orFailed(`${c.name} · ${g.name}`)))
+    );
+    return found.flat();
+  };
+
+  const items = (await Promise.all(configs.map((c) => itemsOfApi(c).catch(orFailed(c.name))))).flat();
+  if (failed.length) {
+    vscode.window.showWarningMessage(
+      vscode.l10n.t("Not searched because loading failed: {0}", failed.join(", "))
+    );
   }
   const pick = await vscode.window.showQuickPick(items, {
     placeHolder: vscode.l10n.t("Search endpoints (method/path/summary)"),
