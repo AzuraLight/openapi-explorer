@@ -2,7 +2,7 @@
 // and opens its settings tab in the editor area, where the URL, name and credentials are entered.
 // Registered APIs only expand on click; right-click → "API Settings…" opens their tab.
 //
-// Settings tab protocol (src/apiSettingsPanel.ts)
+// Settings tab protocol (src/settings/apiSettingsPanel.ts)
 //   extension → tab: {type:"init", init, strings} | {type:"status", kind, text, detail?, actions?}
 //   tab → extension: {type:"save"|"saveAnyway"|"test", data} | {type:"cancel"}
 import { test, beforeEach, afterEach } from "node:test";
@@ -218,6 +218,7 @@ test("Remove and Copy URL act on the clicked node; removing a 'New API' closes i
   let [, b] = await roots();
   await rec.commands["swaggerViewer.copyApiUrl"](b);
   assert.equal(rec.clipboard, "https://b.example.com/api-docs");
+  rec.answers.push("Remove API");
   await rec.commands["swaggerViewer.removeApi"](b);
   assert.deepEqual(
     specs().map((s: any) => s.name),

@@ -1,16 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  groupByTag,
-  endpointDetail,
-  modelDetail,
-  genTsForModel,
-  genTsForEndpoint,
-  genCurl,
-  genFetchClient,
-  genAxiosClient,
-} from "./model";
-import type { OpenApiSpec } from "./types";
+import { genFetchClient, genAxiosClient } from "../codegen/genClient";
+import { genCurl } from "../codegen/genCurl";
+import { genTsForModel, genTsForEndpoint } from "../codegen/genTypes";
+import { responseOf } from "../codegen/requestBody";
+import { groupByTag, endpointDetail } from "./model";
+import type { OpenApiSpec } from "../types";
 
 // Mini spec with an envelope response ({ success, data: Dto })
 const spec: OpenApiSpec = {
@@ -67,19 +62,13 @@ test("groupByTag groups endpoints", () => {
   assert.equal(g.get("learners")?.length, 2);
 });
 
-test("endpointDetail extracts params and response schema (envelope)", () => {
+test("endpointDetail extracts params; the success response schema is the envelope", () => {
   const d = endpointDetail(spec, "/learners/{id}", "GET")!;
   assert.equal(d.parameters[0].name, "id");
   assert.equal(d.parameters[0].in, "path");
-  const ok = d.responses.find((r) => r.status === "200")!;
-  assert.match(ok.schema, /LearnerDto/);
-});
-
-test("modelDetail lists fields with required flag", () => {
-  const m = modelDetail(spec, "LearnerDto")!;
-  assert.equal(m.fields.find((f) => f.name === "id")?.required, true);
-  // shortType shows the original spec type (integer) (only the TS generator normalizes to number)
-  assert.equal(m.fields.find((f) => f.name === "count")?.type, "integer");
+  assert.deepEqual(responseOf(spec, d).schema?.properties?.data, {
+    $ref: "#/components/schemas/LearnerDto",
+  });
 });
 
 test("genTsForModel emits interface + dependent model", () => {
@@ -110,7 +99,7 @@ test("genFetchClient builds typed fetch function with path template", () => {
   const code = genFetchClient(spec, d, "https://api.example.com/api-docs");
   assert.match(code, /export async function/);
   assert.match(code, /id: string/);
-  assert.match(code, /https:\/\/api\.example\.com\/learners\/\$\{id\}/);
+  assert.match(code, /https:\/\/api\.example\.com\/learners\/\$\{encodeURIComponent\(id\)\}/);
   assert.match(code, /await fetch\(/);
   assert.match(code, /export interface LearnerDto/);
 });
@@ -120,5 +109,5 @@ test("genAxiosClient builds axios function", () => {
   const code = genAxiosClient(spec, d, "https://api.example.com/api-docs");
   assert.match(code, /import axios from "axios"/);
   assert.match(code, /await axios\.get</);
-  assert.match(code, /https:\/\/api\.example\.com\/learners\/\$\{id\}/);
+  assert.match(code, /https:\/\/api\.example\.com\/learners\/\$\{encodeURIComponent\(id\)\}/);
 });

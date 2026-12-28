@@ -1,11 +1,11 @@
-// Render the real Swagger UI webview HTML (src/swaggerUi.ts) to a temp file and bridge its
+// Render the real Swagger UI webview HTML (src/swaggerUi/swaggerUi.ts) to a temp file and bridge its
 // vscode.postMessage to the extension's real message handler.
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { Page } from "@playwright/test";
 import { fakeVscode, makeContext } from "../helpers/harness";
-import { openSwaggerUi, type FocusTarget } from "../../src/swaggerUi";
+import { openSwaggerUi, type FocusTarget } from "../../src/swaggerUi/swaggerUi";
 import type { OpenApiSpec } from "../../src/types";
 
 export interface Rendered {
@@ -23,7 +23,7 @@ export function renderWebview(
 ): Rendered {
   fakeVscode.__reset();
   const { context } = makeContext();
-  openSwaggerUi(context, spec, spec.info?.title || "t", specUrl, { headers }, focus);
+  openSwaggerUi(context, spec, spec.info?.title || "t", specUrl, async () => ({ headers }), focus);
   const rec = fakeVscode.__rec;
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "oae-webview-")), "index.html");
   fs.writeFileSync(file, rec.htmlSets[rec.htmlSets.length - 1]);
@@ -40,7 +40,7 @@ export async function openInPage(page: Page, r: Rendered): Promise<void> {
     for (let i = 0; i < 100 && rec.posts.length === before; i++) await new Promise((z) => setTimeout(z, 20));
     return rec.posts[rec.posts.length - 1];
   });
-  // getState/setState: VS Code keeps the state while the panel is hidden and hands it back on reload.
+  // getState/setState: VS Code keeps the state and hands it back when the page is loaded anew.
   await page.exposeFunction("__setState", (s: unknown) => void (r.state = s));
   await page.addInitScript((saved: unknown) => {
     let state: unknown = saved;

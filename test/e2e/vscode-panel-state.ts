@@ -1,68 +1,107 @@
-// Real VS Code probe: the Swagger UI panel starts collapsed, a tree click opens the operation, and after
-// the panel is hidden (another tab in front) and shown again the same operation is open again
-// (retainContextWhenHidden off; the page keeps its state with getState/setState).
+// Real VS Code probe of the Swagger UI panel in a background tab: the Try it out input is kept, a response that
+// arrives meanwhile is shown, a tree click while it is hidden opens that operation, Refresh keeps the
+// operation being viewed, and closing the tab removes the page.
 //
 //   npm run build && node --import tsx test/e2e/vscode-panel-state.ts
+import * as http from "node:http";
+import type { AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
-import { launchVSCode, sleep } from "./vscode";
-import { startSampleGateway } from "../fixtures/sample-gateway";
+import { findFrame, launchVSCode, sleep } from "./vscode";
 
-// The Swagger UI page lives in a nested webview iframe.
-async function swaggerState(win: Page) {
-  for (const f of win.frames()) {
-    const r = await f
-      .evaluate(() =>
-        document.getElementById("swagger-ui")
-          ? {
-              tags: document.querySelectorAll(".opblock-tag").length,
-              open: [...document.querySelectorAll(".opblock.is-open .opblock-summary-path")].map(
-                (e) => e.textContent
-              ),
-            }
-          : null
-      )
-      .catch(() => null);
-    if (r) return r;
-  }
-  return null;
+const RESPONSE_DELAY = 3000;
+const answered: string[] = [];
+const op = (parameters: object[] = []) => ({
+  get: { tags: ["t"], parameters, responses: { "200": { description: "ok" } } },
+});
+const spec = {
+  openapi: "3.0.0",
+  info: { title: "Panel", version: "1" },
+  paths: {
+    "/slow/{id}": op([{ name: "id", in: "path", required: true, schema: { type: "string" } }]),
+    "/other": op(),
+  },
+};
+const server = http.createServer((req, res) => {
+  res.setHeader("Content-Type", "application/json");
+  if (!req.url!.startsWith("/slow/")) return void res.end(JSON.stringify(spec));
+  setTimeout(() => {
+    answered.push(req.url!);
+    res.end(JSON.stringify({ answer: req.url }));
+  }, RESPONSE_DELAY);
+});
+
+const swaggerFrame = (win: Page) => findFrame(win, "#swagger-ui");
+const pageState = async (win: Page) =>
+  (await swaggerFrame(win))?.evaluate(() => ({
+    open: [...document.querySelectorAll(".opblock.is-open .opblock-summary-path")].map((e) => e.textContent),
+    input: document.querySelector<HTMLInputElement>(".parameters input")?.value,
+    response: document.querySelector(".live-responses-table .microlight")?.textContent ?? null,
+  }));
+
+let failed = false;
+function check(name: string, ok: boolean, seen: unknown): void {
+  if (!ok) failed = true;
+  console.log(ok ? "ok  " : "FAIL", name, JSON.stringify(seen));
 }
 
 (async () => {
-  const gw = await startSampleGateway(0, "127.0.0.1", "en");
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address() as AddressInfo;
   const s = await launchVSCode({
-    "swaggerViewer.specs": [{ name: "sample", url: `${gw.origin}/swagger-ui/index.html` }],
+    "swaggerViewer.specs": [{ name: "sample", url: `http://127.0.0.1:${port}/v3/api-docs` }],
   });
   const { win, row } = s;
+  const tab = win.locator(".tabs-container .tab", { hasText: "Panel" }).first();
+  // A new untitled editor in the panel's group comes to the front.
+  const hide = async () => {
+    await tab.click();
+    await win.keyboard.press("Meta+N");
+    await sleep(1000);
+  };
   try {
     await s.showOpenApiView();
-    for (const label of (process.env.EXPAND || "sample|store|Products").split("|")) {
-      if (await row(label).count()) {
-        await row(label).click();
-        await sleep(2000);
-      }
+    for (const label of ["sample", "t"]) {
+      await row(label).click();
+      await sleep(1500);
     }
-    console.log(
-      "tree:",
-      JSON.stringify(await win.locator(".part.sidebar .monaco-list-row .label-name").allInnerTexts())
-    );
-    const target = process.env.CLICK || "GET /api/v1/products/{id}";
-    await row(target).click();
+    await row("GET /slow/{id}").click();
     await sleep(4000);
-    console.log("after tree click:", JSON.stringify(await swaggerState(win)));
+    const page = (await swaggerFrame(win))!;
+    await page.locator(".try-out__btn").click();
+    await page.locator(".parameters input").fill("abc");
+    await page.locator("button.execute").click();
+    await hide();
+    check("hidden before the response arrives", answered.length === 0, answered);
+    await sleep(RESPONSE_DELAY + 1000);
+    check("the response arrived while hidden", answered.length === 1, answered);
 
-    // Hide the panel: a new untitled editor in the same (right) group comes to the front.
-    await win.keyboard.press("Meta+N");
-    await sleep(2000);
-    console.log("while hidden:", JSON.stringify(await swaggerState(win)));
+    await tab.click();
+    await sleep(1500);
+    let st = await pageState(win);
+    check("shown again: input kept", st?.input === "abc", st);
+    check("shown again: response shown", !!st?.response?.includes("/slow/abc"), st);
 
-    // Show it again by its tab.
-    await win.locator(".tabs-container .tab", { hasText: /API/ }).first().click();
-    await sleep(5000);
-    console.log("shown again:", JSON.stringify(await swaggerState(win)));
+    await hide();
+    await row("GET /other").click();
+    await sleep(2500);
+    st = await pageState(win);
+    check("tree click while hidden opens the operation", !!st?.open.some((p) => p?.includes("other")), st);
+    check("tree click while hidden keeps the input", st?.input === "abc", st);
+
+    await win.locator('.part.sidebar [aria-label^="Refresh"]').first().click();
+    await sleep(4000);
+    st = await pageState(win);
+    check("Refresh keeps the operation being viewed", !!st?.open.some((p) => p?.includes("other")), st);
+
+    await tab.click();
+    await win.keyboard.press("Meta+W");
+    await sleep(1500);
+    check("closing the tab removes the page", (await swaggerFrame(win)) === null, null);
   } finally {
     await s.close();
-    await gw.close();
+    server.close();
   }
+  process.exit(failed ? 1 : 0);
 })().catch((e) => {
   console.error(e);
   process.exit(1);

@@ -4,6 +4,57 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-28
+
+### Added
+
+- **Webhooks** (OpenAPI 3.1) have a node of their own in the tree and are found by the search. TRACE operations and
+  paths that are a `$ref` are listed too.
+- An endpoint with several tags is listed under each of them.
+- The Swagger UI panel follows the VS Code theme (dark, light, high contrast).
+- Search tells which APIs it left out because they did not load.
+- Errors from the network and from spec discovery are translated to Korean.
+
+### Changed
+
+- **The Swagger UI panel keeps its page until its tab is closed.** Since 1.2.1 the page was released while hidden,
+  which lost Try it out inputs and responses. There is one panel, so one page stays in memory.
+- Refresh also redraws the open Swagger UI, keeping the operation being viewed. A click in the tree afterwards does
+  not draw it again.
+- Removing an API asks first, and also removes the credentials of its host when no other API uses it.
+- Spec discovery looks below the docs page's own service, then at the origin, and nowhere in between. When the
+  service names a spec that cannot be read, needs a login, fails or does not exist, that is reported instead of
+  showing another service's spec. `swagger-initializer.js`, `?configUrl=` and redirected docs pages are followed.
+- Entries for the same API, also when only a slash at the end differs, are one node; removing it removes them all.
+
+### Fixed
+
+- **Security:** `${…}` and backticks in a path or server URL of a spec ran as code in the copied `fetch` / `axios`
+  function, and the name of a multipart field could make the copied cURL command upload another local file.
+- **Proxy and TLS:** `swaggerViewer.proxy` works with VS Code's default `http.proxySupport` (VS Code 1.96+);
+  `strictSSL` and `caCertPath` also apply through a proxy; `http.noProxy` is respected.
+- gzip, deflate and br responses are decoded. A response cut off midway, a timeout after it started and an invalid
+  redirect are errors instead of never finishing.
+- A changed or removed token applies to the open panel at once, and the answer to a request of an earlier page is no
+  longer taken by a redrawn one.
+- **Generated clients** send what the operation describes: query styles (`explode`, `deepObject`, Swagger 2
+  `collectionFormat`), JSON, text and file bodies with their declared type, objects in multipart forms as JSON, and
+  the `servers` of an operation or path. Text, file and empty responses are read as such. No body is sent with GET
+  by `fetch`, which refuses it.
+- **Generated types** follow percent-encoded references, references to references and to a property of a model.
+  Unusual names and incomplete schemas give code that compiles; function names keep letters of any language.
+- **cURL:** the example body follows Swagger UI's (media type examples, limits, `readOnly`,
+  `additionalProperties`) and fits into one command-line argument; HEAD uses `-I`; Digest and mutual TLS have their
+  own options.
+- Specs with `null` or values of the wrong type (operations, parameters, `tags`, `security`, form fields) no longer
+  break the tree or copying code.
+- A spec needed in several places at once is downloaded once, and a load that was replaced by Refresh, or whose API
+  was removed meanwhile, does not come back.
+- Inline code in a description no longer covers the text of the line above it in the Swagger UI panel.
+- An endpoint selected in the tree scrolls to the top of the Swagger UI panel also when it is near the end of the page.
+- Crafted pages and specs (many unclosed `<script`, very long whitespace, models linked in circles) no longer stall
+  the extension.
+
 ## [1.3.0] - 2026-11-16
 
 ### Added
@@ -175,6 +226,7 @@ First public release.
 - Response bodies are capped (25 MB) to prevent memory pressure from huge responses.
 - Webview CSP narrowed (`img-src` no longer allows arbitrary `https:`).
 
+[1.4.0]: https://github.com/AzuraLight/openapi-explorer/releases/tag/v1.4.0
 [1.3.0]: https://github.com/AzuraLight/openapi-explorer/releases/tag/v1.3.0
 [1.2.1]: https://github.com/AzuraLight/openapi-explorer/releases/tag/v1.2.1
 [1.2.0]: https://github.com/AzuraLight/openapi-explorer/releases/tag/v1.2.0

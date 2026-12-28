@@ -9,8 +9,8 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Frame, Page } from "@playwright/test";
-import { launchVSCode, REPO, sleep, type VSCodeSession } from "./vscode";
+import type { Page } from "@playwright/test";
+import { frameWith, launchVSCode, REPO, sleep, type VSCodeSession } from "./vscode";
 import { startSampleGateway } from "../fixtures/sample-gateway";
 
 const IMAGES = path.join(REPO, "docs", "images");
@@ -18,21 +18,6 @@ const OUT = path.join(REPO, "out-demo");
 const TITLE_BAR = 35; // VS Code's custom title bar height (CSS px); cropped out of the stills
 const CLIP = { x: 0, y: TITLE_BAR, width: 1200, height: 680 };
 const THEMES = { dark: "Default Dark Modern", light: "Default Light Modern" } as const;
-
-async function frameWith(win: Page, selector: string, tries = 40): Promise<Frame> {
-  for (let i = 0; i < tries; i++) {
-    for (const f of win.frames())
-      if (
-        await f
-          .locator(selector)
-          .count()
-          .catch(() => 0)
-      )
-        return f;
-    await sleep(250);
-  }
-  throw new Error(`no frame with ${selector}`);
-}
 
 // Close the secondary side bar (Chat) so the shot shows only this extension.
 async function tidy(s: VSCodeSession) {

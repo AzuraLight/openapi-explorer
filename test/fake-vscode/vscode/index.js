@@ -2,7 +2,7 @@
 // Injected via NODE_PATH=test/fake-vscode so `import "vscode"` resolves here (see package.json scripts).
 const path = require("node:path");
 
-// answers: queue consumed in call order by showInputBox / showQuickPick / show*Message (when action items are given).
+// answers: queue consumed in call order by showQuickPick / show*Message (when action items are given).
 //   showQuickPick answer: a label, an array of labels (canPickMany), or undefined (cancel).
 const fresh = () => ({
   panels: [],
@@ -19,12 +19,7 @@ const fresh = () => ({
   clipboard: "",
   selection: [], // TreeView.selection
   revealed: [], // elements passed to TreeView.reveal
-  progress: [], // withProgress titles
-  context: {}, // setContext keys
-  executed: [], // executeCommand calls (id, ...args)
-  viewProviders: {}, // registerWebviewViewProvider
-  views: {}, // resolved webview views by id
-  viewPosts: [], // messages the extension posted to webview views
+  configListeners: [], // workspace.onDidChangeConfiguration; not called by update()
   watchers: [], // workspace.createFileSystemWatcher: { pattern, fire(kind), disposed }
 });
 const rec = (global.__rec = fresh());
@@ -73,39 +68,6 @@ function message(prefix, m, items) {
   const actions = items.filter((i) => typeof i === "string" || (i && i.title));
   if (!actions.length) return Promise.resolve(undefined);
   return Promise.resolve(rec.answers.shift());
-}
-
-// A resolved WebviewView (sidebar HTML view). `send` delivers a message from the view to the extension.
-async function resolveView(id) {
-  if (rec.views[id]) return rec.views[id];
-  const provider = rec.viewProviders[id];
-  if (!provider) return undefined;
-  let onMsg = null;
-  const disposeListeners = [];
-  const view = {
-    visible: true,
-    webview: {
-      options: {},
-      cspSource: "file:",
-      asWebviewUri: (u) => ({ toString: () => "file://" + u.fsPath }),
-      html: "",
-      onDidReceiveMessage: (f) => {
-        onMsg = f;
-        return { dispose() {} };
-      },
-      postMessage: (m) => {
-        rec.viewPosts.push({ view: id, ...m });
-        return Promise.resolve(true);
-      },
-    },
-    show: () => {},
-    onDidDispose: (f) => (disposeListeners.push(f), { dispose() {} }),
-    onDidChangeVisibility: () => ({ dispose() {} }),
-    send: async (m) => onMsg && (await onMsg(m)),
-  };
-  rec.views[id] = view;
-  await provider.resolveWebviewView(view, {}, { isCancellationRequested: false });
-  return view;
 }
 
 function createWebviewPanel(viewType, title, _showOptions, options) {
@@ -193,7 +155,6 @@ module.exports = {
   RelativePattern,
   __rec: rec,
   __reset,
-  __resolveView: resolveView,
   EventEmitter,
   TreeItem,
   ThemeIcon,
@@ -202,7 +163,6 @@ module.exports = {
   TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
   ViewColumn: { Beside: -2 },
   ConfigurationTarget,
-  ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
   l10n: { t: (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => a[i]) },
   window: {
     createWebviewPanel,
@@ -216,21 +176,9 @@ module.exports = {
         dispose() {},
       };
     },
-    registerWebviewViewProvider: (id, provider) => {
-      rec.viewProviders[id] = provider;
-      return { dispose() {} };
-    },
-    withProgress: async (options, task) => {
-      rec.progress.push(options.title);
-      return task({ report() {} }, { isCancellationRequested: false, onCancellationRequested() {} });
-    },
     showInformationMessage: (m, ...items) => message("", m, items),
     showErrorMessage: (m, ...items) => message("ERR ", m, items),
     showWarningMessage: (m, ...items) => message("WARN ", m, items),
-    showInputBox: async (options) => {
-      rec.prompts.push({ kind: "input", options });
-      return rec.answers.shift();
-    },
     showQuickPick: async (items, options) => {
       rec.prompts.push({ kind: "pick", items, options });
       const a = rec.answers.shift();
@@ -244,19 +192,11 @@ module.exports = {
       rec.commands[id] = f;
       return { dispose() {} };
     },
-    // setContext is recorded; "<viewId>.focus" resolves that webview view like VS Code does.
-    executeCommand: async (id, ...args) => {
-      rec.executed.push([id, ...args]);
-      if (id === "setContext") rec.context[args[0]] = args[1];
-      const m = /^(.+)\.focus$/.exec(id);
-      if (m) await resolveView(m[1]);
-      if (rec.commands[id]) return rec.commands[id](...args);
-    },
   },
   workspace: {
     getConfiguration: cfgGet,
     createFileSystemWatcher,
-    onDidChangeConfiguration: () => ({ dispose() {} }),
+    onDidChangeConfiguration: (f) => (rec.configListeners.push(f), { dispose() {} }),
     workspaceFolders: undefined,
   },
   env: {

@@ -199,6 +199,7 @@ test("E11 draft of an API whose URL is then changed elsewhere does not resurface
   rec.answers.push(undefined);
   tab().dispose();
   // Re-add the same URL as a brand-new API after removing it: the old draft must not appear.
+  rec.answers.push("Remove API");
   await rec.commands["swaggerViewer.removeApi"]((await roots())[0]);
   rec.globalConfig["swaggerViewer.specs"] = [{ name: "b", url: `${srv.origin}/v3/api-docs` }];
   await rec.commands["swaggerViewer.apiSettings"]((await roots())[0]);

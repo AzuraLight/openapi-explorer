@@ -22,8 +22,8 @@ tree plus an embedded Swagger UI — no more opening the docs page in Chrome.
 ## Features
 
 - **Sidebar tree** — each registered gateway is a top-level node (its address is shown, and
-  credentials are managed from its right-click menu) → tags → endpoints, plus a `Models` node
-  for DTOs. Method-colored icons.
+  credentials are managed from its right-click menu) → tags → endpoints, plus a `Webhooks` node
+  for OpenAPI 3.1 webhooks and a `Models` node for DTOs. Method-colored icons.
 - **Jump to Swagger UI** — click an endpoint or model and the embedded Swagger UI opens
   _beside_ your code (deep-link + scroll), without stealing focus (`preserveFocus`).
 - **Try it out (via the extension)** — requests are sent from the extension host (Node),
@@ -33,8 +33,8 @@ tree plus an embedded Swagger UI — no more opening the docs page in Chrome.
 - **Endpoint search palette** — fuzzy search by method / path / summary, then jump to it.
 - **Code generation** — right-click a tree item to copy the response type (TypeScript, with
   dependent models, JSDoc, and envelope responses spelled out), a `fetch` / `axios` client function, or cURL.
-- **Multiple gateways, managed like Explorer folders** — ＋ / right-click **Add API**, **Rename**, **Edit URL**,
-  **Remove API**; stored in `swaggerViewer.specs`.
+- **Multiple gateways, managed like Explorer folders** — ＋ / right-click **Add API…**, **API Settings…**
+  (name, URL, authentication), **Copy URL**, **Remove API**; stored in `swaggerViewer.specs`.
 - **UI URL auto-discovery** — paste a `.../api-docs` (Swagger UI page) URL and the real spec
   (`/api-docs-json`, `/v3/api-docs`, …) is discovered automatically. springdoc groups
   (`/v3/api-docs/swagger-config`) appear as one node per group.
@@ -66,16 +66,22 @@ marker (and the saved username) on APIs that have credentials.
 
 ## Configuration
 
-| Setting | Default | Description |
-| --- | --- | --- |
-| `swaggerViewer.url` | `""` | Default spec URL. A UI page (`api-docs`) address auto-discovers the real spec. |
-| `swaggerViewer.specs` | `[]` | Register multiple gateways: `[{ "name": "Gateway", "url": "https://api.example.com/api-docs" }]`. |
-| `swaggerViewer.headers` | `{}` | Extra HTTP headers sent when fetching the spec. |
-| `swaggerViewer.strictSSL` | `true` | Verify TLS certificates. Set `false` only for private-certificate environments. |
-| `swaggerViewer.caCertPath` | `""` | Path to a corporate private CA certificate (PEM). |
-| `swaggerViewer.proxy` | `""` | Proxy URL. When empty, uses VS Code `http.proxy` or `HTTPS_PROXY`/`HTTP_PROXY`. |
+| Setting                    | Default | Description                                                                                                                                                |
+| -------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `swaggerViewer.url`        | `""`    | Default spec URL. A UI page (`api-docs`) address auto-discovers the real spec.                                                                             |
+| `swaggerViewer.specs`      | `[]`    | Register multiple gateways: `[{ "name": "Gateway", "url": "https://api.example.com/api-docs" }]`.                                                          |
+| `swaggerViewer.headers`    | `{}`    | Extra HTTP headers sent when fetching the spec and with Try it out (see Security notes).                                                                   |
+| `swaggerViewer.strictSSL`  | `true`  | Verify TLS certificates. Set `false` only for private-certificate environments.                                                                            |
+| `swaggerViewer.caCertPath` | `""`    | Path to a corporate private CA certificate (PEM).                                                                                                          |
+| `swaggerViewer.proxy`      | `""`    | Proxy URL. When empty, uses VS Code `http.proxy` or `HTTPS_PROXY`/`HTTP_PROXY`. Hosts in VS Code `http.noProxy` (when empty, `NO_PROXY`) bypass the proxy. |
 
 > Settings keys keep the `swaggerViewer.*` prefix for backward compatibility.
+
+`swaggerViewer.proxy` on older VS Code versions, with `http.proxySupport` at its default (`override`):
+
+- **1.95 and earlier**: VS Code ignores it. Use `http.proxy` instead, or set `http.proxySupport` to `fallback`.
+- **1.96 to 1.100**: it works, but CA certificates installed in the OS are not trusted. Set
+  `swaggerViewer.caCertPath` for a private CA.
 
 ## Security notes
 
@@ -84,10 +90,15 @@ marker (and the saved username) on APIs that have credentials.
 - Upgrading from 1.1.0 or earlier: the old global token is moved to your registered host if there is
   exactly one. With several hosts you are asked which host(s) it belongs to, and it is not sent until
   you choose.
-- An `Authorization` header you put in `swaggerViewer.headers` is sent to **every** host. Prefer the
-  per-host token command for credentials.
-- Credentials (`Authorization` / `Cookie`) are **dropped on cross-origin redirects** and are
-  only sent to the spec's own origin, so a malicious `servers` entry cannot exfiltrate a token.
+- An `Authorization` or `Cookie` header you put in `swaggerViewer.headers` is sent with spec requests to
+  **every** host. Prefer the per-host token command for credentials.
+- Other headers in `swaggerViewer.headers` (e.g. `X-Api-Key`) are also sent to **every** host, including API
+  servers on another origin and cross-origin redirect targets.
+- `Authorization` / `Cookie` are **dropped on cross-origin redirects**. In Try it out, the stored token or
+  password and these two headers from `swaggerViewer.headers` are only sent to the spec's own origin, so a
+  malicious `servers` entry cannot exfiltrate them.
+- Credentials you enter in Swagger UI yourself (**Authorize**) are sent to the selected API server, also when it
+  is on another origin, as Swagger UI does.
 - `strictSSL: false` is a temporary escape hatch for private-certificate environments — prefer
   `caCertPath` to pin the CA instead.
 
@@ -109,13 +120,19 @@ Press `F5` (Run Extension) to launch an Extension Development Host for debugging
 ```text
 openapi-explorer/
 ├─ src/
-│  ├─ extension.ts    # activation, tree, commands, SecretStorage token
-│  ├─ specLoader.ts   # UI URL → real spec discovery + cache (injectable fetcher → testable)
-│  ├─ http.ts         # network: proxy / private CA / strictSSL / headers
-│  ├─ swaggerUi.ts    # embedded Swagger UI webview + proxied "Try it out"
-│  ├─ model.ts        # structuring + TS type / client / cURL generation
+│  ├─ extension.ts    # activation, commands
 │  ├─ types.ts        # OpenAPI + structured types
-│  └─ *.test.ts       # unit tests
+│  ├─ apis/           # registered APIs (settings read / write), URL helpers
+│  ├─ auth/           # per-host credentials (SecretStorage)
+│  ├─ network/        # proxy / private CA / strictSSL / headers
+│  ├─ spec/           # UI URL → real spec discovery + cache, local files, structuring
+│  ├─ tree/           # sidebar tree
+│  ├─ swaggerUi/      # embedded Swagger UI webview + proxied "Try it out"
+│  ├─ settings/       # API settings tab, add / remove API
+│  ├─ webview/        # shared by the webview pages (CSP nonce)
+│  ├─ search/         # endpoint search
+│  ├─ codegen/        # TS type / client / cURL generation
+│  └─ */*.test.ts     # unit tests
 ├─ scripts/copy-swagger-ui.mjs   # copy bundled Swagger UI assets
 ├─ esbuild.mjs · tsconfig.json · eslint.config.mjs · .prettierrc.json
 ├─ .github/workflows/ci.yml

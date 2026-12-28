@@ -157,7 +157,7 @@ test("expanding every tag of a large spec stays fast (tags are grouped once per 
   assert.ok(ms < 1500, `expanding ${tags.length} tags took ${ms} ms`);
 });
 
-test("the Swagger UI panel does not keep its page alive while hidden (state is saved instead)", async () => {
+test("the Swagger UI panel keeps its page (inputs, responses) while hidden, until its tab is closed", async () => {
   const srv = await startServer({
     "/v3/api-docs": () => ({ body: specJson("H", { "/h": { get: { tags: ["h"], responses: {} } } }) }),
   });
@@ -167,5 +167,5 @@ test("the Swagger UI panel does not keep its page alive while hidden (state is s
   ext.activate(makeContext().context);
   const [root] = await rec.treeProvider.getChildren();
   await rec.commands["swaggerViewer.openSwaggerUI"](root);
-  assert.equal(swaggerPanel().options.retainContextWhenHidden, false);
+  assert.equal(swaggerPanel().options.retainContextWhenHidden, true);
 });

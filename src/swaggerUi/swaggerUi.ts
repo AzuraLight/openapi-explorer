@@ -3,10 +3,12 @@
 // and "Try it out" calls proxy the webview's fetch through the extension (node) to bypass CORS
 // (the webview origin is vscode-webview://, so cross-origin fetch is blocked by CORS and yields "Failed to fetch").
 import * as vscode from "vscode";
-import { randomBytes } from "node:crypto";
-import { request as httpRequest, stripSensitiveHeaders, type HttpOptions } from "./http";
-import { absoluteServerTemplate } from "./servers";
-import type { OpenApiSpec } from "./types";
+import { originOf } from "../apis/url";
+import { request as httpRequest, stripSensitiveHeaders, type HttpOptions } from "../network/http";
+import { withWebhooksInlined } from "../spec/model";
+import { absoluteServerTemplate } from "../spec/servers";
+import type { OpenApiSpec } from "../types";
+import { makeNonce } from "../webview/nonce";
 
 export type FocusTarget =
   | { kind: "operation"; tag: string; operationId?: string; method: string; path: string }
@@ -16,8 +18,9 @@ let panel: vscode.WebviewPanel | null = null;
 let currentSpecUrl = ""; // spec the current panel is showing (re-render if different)
 let currentSpec: OpenApiSpec | null = null; // its loaded object — a reload (Refresh, file change) gives a new one
 let currentBase = ""; // that spec's origin — credentials are only sent to this origin
-// The panel is reused, so keep the latest options (token/proxy/CA) in the module for the message handler to read.
-let currentHttpOptions: HttpOptions = {};
+// Builds the options (token/proxy/CA) from the settings current at that moment; the message handler calls it
+// for each request, so a changed or removed token applies to the open panel.
+let currentHttpOptions: () => Promise<HttpOptions> = async () => ({});
 
 // URL of the spec the open panel shows ("" when closed).
 export function shownSpecUrl(): string {
@@ -29,12 +32,12 @@ export function openSwaggerUi(
   spec: OpenApiSpec,
   title: string,
   baseUrl: string,
-  httpOptions: HttpOptions,
+  httpOptions: () => Promise<HttpOptions>,
   focus?: FocusTarget
 ): void {
   currentHttpOptions = httpOptions;
-  const specWithServers = ensureServers(spec, baseUrl);
-  const base = originOf(baseUrl);
+  const specWithServers = ensureServers(withWebhooksInlined(spec), baseUrl);
+  const base = originOf(baseUrl) ?? baseUrl;
   const mediaRoot = vscode.Uri.joinPath(context.extensionUri, "media", "swagger-ui");
 
   const isNew = !panel;
@@ -43,9 +46,9 @@ export function openSwaggerUi(
       "swaggerUi",
       title,
       { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-      // retainContextWhenHidden "has high memory overhead"; getState/setState is "the preferred way"
-      // (https://code.visualstudio.com/api/extension-guides/webview). The page saves what is being viewed.
-      { enableScripts: true, retainContextWhenHidden: false, localResourceRoots: [mediaRoot] }
+      // The page stays alive in a background tab: Try it out inputs and responses are kept until the tab is
+      // closed. That costs memory for one page at most, since there is only one panel.
+      { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [mediaRoot] }
     );
     panel.onDidDispose(() => {
       panel = null;
@@ -84,17 +87,22 @@ export function openSwaggerUi(
 // Execute the webview's proxied fetch in node and return the result (CORS bypass + token/proxy/CA applied).
 async function handleMessage(msg: any): Promise<void> {
   if (!panel || msg?.type !== "swaggerFetch") return;
+  // The panel may be closed (and another one opened) while the request runs: the result is then dropped.
+  const from = panel;
+  const reply = (m: object) => {
+    if (panel === from) from.webview.postMessage({ type: "swaggerFetchResult", ...m });
+  };
   // body: text body; bodyBase64: binary/multipart body serialized by the webview.
   const { id, url, method, headers, body, bodyBase64 } = msg;
   try {
-    // Token/cookies are only sent to the same host as the spec origin (prevents credential leakage to other hosts).
-    const sameOrigin = originOf(url) === currentBase;
-    const baseHeaders = sameOrigin
-      ? currentHttpOptions.headers
-      : stripSensitiveHeaders(currentHttpOptions.headers);
-    const reqHeaders = sameOrigin ? headers || {} : stripSensitiveHeaders(headers || {});
+    // Stored/configured Authorization and cookies are only sent to the spec's origin (prevents credential leakage
+    // to other hosts). What the user entered in Swagger UI goes to the API server as is, like Swagger UI itself
+    // (https://github.com/swagger-api/swagger-js/blob/master/src/execute/oas3/build-request.js).
+    const sameOrigin = (originOf(url) ?? url) === currentBase;
+    const httpOptions = await currentHttpOptions();
+    const baseHeaders = sameOrigin ? httpOptions.headers : stripSensitiveHeaders(httpOptions.headers);
     const result = await httpRequest(
-      { ...currentHttpOptions, headers: { ...baseHeaders, ...reqHeaders } },
+      { ...httpOptions, headers: { ...baseHeaders, ...(headers || {}) } },
       {
         method: method || "GET",
         url,
@@ -105,23 +113,14 @@ async function handleMessage(msg: any): Promise<void> {
     for (const k of Object.keys(safeHeaders)) {
       if (/^(content-encoding|content-length|transfer-encoding)$/i.test(k)) delete safeHeaders[k];
     }
-    panel.webview.postMessage({
-      type: "swaggerFetchResult",
+    reply({
       id,
       status: result.status,
       headers: safeHeaders,
       bodyBase64: result.bodyBytes.toString("base64"), // binary-safe; decoded in the webview
     });
   } catch (e: any) {
-    panel.webview.postMessage({ type: "swaggerFetchResult", id, error: e?.message ?? String(e) });
-  }
-}
-
-function originOf(url: string): string {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return url;
+    reply({ id, error: e?.message ?? String(e) });
   }
 }
 
@@ -164,11 +163,15 @@ function render(
   <link rel="stylesheet" href="${asset("swagger-ui.css")}" />
   <style nonce="${nonce}">
     body { margin: 0; background: #fff; }
+    html.dark-mode body { background: #1c2022; } /* swagger-ui.css's own html.dark-mode background */
     .topbar { display: none; }
     /* VS Code's default webview styles color every <code> with --vscode-textPreformat-foreground
        (#3b3b3b in Light Modern). Swagger UI colors its dark <pre> blocks but not the <code> inside,
        so response JSON turned dark-on-dark. Let it inherit the <pre>'s color. */
     #swagger-ui pre code { color: inherit; }
+    /* swagger-ui.css pads code within a sentence by 5px above and below, more than the line has room for:
+       its background, opaque in dark mode, covered the text of the line above. */
+    #swagger-ui :is(.markdown, .renderedMarkdown) :not(pre) > code { padding-block: 1px; }
   </style>
 </head>
 <body>
@@ -177,12 +180,29 @@ function render(
   <script nonce="${nonce}" src="${asset("swagger-ui-standalone-preset.js")}"></script>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
+
+    // Swagger UI's dark mode follows the VS Code theme, which is a class of <body> (a light high-contrast
+    // theme has vscode-high-contrast too). <html> is watched as well: Swagger UI's top bar, hidden here,
+    // sets dark-mode by the OS theme when it starts.
+    function applyTheme() {
+      const c = document.body.classList;
+      const dark = c.contains("vscode-dark") || (c.contains("vscode-high-contrast") && !c.contains("vscode-high-contrast-light"));
+      const html = document.documentElement.classList;
+      if (html.contains("dark-mode") !== dark) html.toggle("dark-mode", dark);
+    }
+    applyTheme();
+    for (const el of [document.body, document.documentElement])
+      new MutationObserver(applyTheme).observe(el, { attributes: true, attributeFilter: ["class"] });
+
     // Configured headers and the stored credential are added by the extension for each request
     // (handleMessage), from the settings current at that moment — never written into this page.
 
     // Proxy Try it out calls (arbitrary API origin) through the extension (node) to bypass CORS.
     const origFetch = window.fetch.bind(window);
     const pending = new Map();
+    // Request ids differ from page to page: a redrawn page must not take the answer to a request of the
+    // page before it.
+    const page = "${makeNonce()}";
     let seq = 0;
     window.fetch = function (input, init) {
       const url = typeof input === "string" ? input : input && input.url;
@@ -198,7 +218,7 @@ function render(
       };
       collect(req.headers);
       collect(init && init.headers);
-      const id = ++seq;
+      const id = page + ++seq;
       return serializeBody(input, init, method, headers).then(
         (body) =>
           new Promise((resolve, reject) => {
@@ -272,10 +292,13 @@ function render(
     // Scroll to and expand the operation/model selected in the tree (poll briefly since rendering is async).
     // Tags and the Models section start collapsed (docExpansion "none"), and Swagger UI renders their
     // content only when opened — so open the section first.
+    let timer; // of the last selection: an earlier one that is still waiting must not scroll away from it
     function doFocus(focus) {
       if (!focus) return;
+      clearInterval(timer);
       let n = 0;
-      const timer = setInterval(() => {
+      let toggled = false;
+      timer = setInterval(() => {
         n++;
         let el = null;
         if (focus.kind === "operation") {
@@ -291,14 +314,20 @@ function render(
           }
         }
         if (el) {
-          clearInterval(timer);
-          // Kept by VS Code while the panel is hidden; restored when it is shown again.
+          // Kept by VS Code when the page is redrawn (Refresh, a changed spec file).
           vscode.setState({ focus });
-          if (focus.kind === "operation" && !el.classList.contains("is-open")) {
-            // swagger-ui 5 toggles on this button; the .opblock-summary container has no handler.
-            const ctl = el.querySelector(".opblock-summary-control");
-            if (ctl) ctl.click();
+          if (focus.kind === "operation") {
+            if (!toggled && !el.classList.contains("is-open")) {
+              // swagger-ui 5 toggles on this button; the .opblock-summary container has no handler.
+              const ctl = el.querySelector(".opblock-summary-control");
+              if (ctl) ctl.click();
+            }
+            toggled = true;
+            // Until its content is there, the page may be too short to scroll the operation to the top.
+            const body = el.querySelector(".opblock-body");
+            if ((!body || body.querySelector(".opblock-loading-animation")) && n <= 25) return;
           }
+          clearInterval(timer);
           el.scrollIntoView({ behavior: "smooth", block: "start" });
         } else if (n > 25) {
           clearInterval(timer);
@@ -307,7 +336,7 @@ function render(
     }
 
     const spec = ${specJson};
-    // A focus from the tree wins; otherwise what was being viewed before the panel was hidden.
+    // A focus from the tree wins; otherwise what was being viewed before the page was redrawn.
     const initialFocus = ${focusJson} || (vscode.getState() || {}).focus || null;
     window.ui = SwaggerUIBundle({
       spec,
@@ -325,10 +354,4 @@ function render(
   </script>
 </body>
 </html>`;
-}
-
-function makeNonce(): string {
-  return randomBytes(16)
-    .toString("base64")
-    .replace(/[^A-Za-z0-9]/g, "");
 }

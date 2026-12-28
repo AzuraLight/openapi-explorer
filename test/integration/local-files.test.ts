@@ -80,6 +80,7 @@ test("removing the API releases its file watcher", async () => {
   const { node } = await activateWith(pathToFileURL(f).href);
   await rec.treeProvider.getChildren(node);
   assert.equal(rec.watchers.filter((w: any) => !w.disposed).length, 1);
+  rec.answers.push("Remove API");
   await rec.commands["swaggerViewer.removeApi"](node);
   assert.ok(rec.watchers.every((w: any) => w.disposed));
 });
@@ -151,4 +152,22 @@ test("the settings tab accepts a file:// URL and saves no credentials for it", a
   const specs = rec.config["swaggerViewer.specs"] ?? rec.globalConfig["swaggerViewer.specs"];
   assert.deepEqual(specs, [{ name: "Local", url }]);
   assert.equal(ctx.secrets["swaggerViewer.bearerTokens"], undefined);
+});
+
+test("a file:// API added in the settings tab is watched: a change to the file reloads it", async () => {
+  const f = join(dir(), "openapi.json");
+  writeFileSync(f, spec("Local", "pets"));
+  fakeVscode.__reset();
+  ext.activate(makeContext().context);
+  await rec.commands["swaggerViewer.addApi"]();
+  const tab = rec.panels.filter((p: any) => p.viewType === "openapiExplorer.apiSettings").at(-1);
+  await tab.send({ type: "save", data: { name: "", url: pathToFileURL(f).href, auth: "none" } });
+  const [node] = await rec.treeProvider.getChildren();
+  const labels = async () => (await rec.treeProvider.getChildren(node)).map((t: any) => t.label);
+  assert.deepEqual(await labels(), ["pets", "Models"]);
+  assert.equal(rec.watchers.length, 1);
+  writeFileSync(f, spec("Local", "orders"));
+  rec.watchers[0].fire("change");
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepEqual(await labels(), ["orders", "Models"]);
 });

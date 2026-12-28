@@ -4,25 +4,11 @@
 //
 //   npm run build && node --import tsx test/e2e/vscode-ui.ts
 import * as path from "node:path";
-import type { Frame, Page } from "@playwright/test";
-import { launchVSCode, E2E_ROOT, sleep } from "./vscode";
+import type { Page } from "@playwright/test";
+import { frameWith, launchVSCode, E2E_ROOT, sleep } from "./vscode";
 import { startSampleGateway } from "../fixtures/sample-gateway";
 
-// The settings tab is a webview iframe; find the frame that has its #url field.
-async function settingsFrame(win: Page, tries = 30): Promise<Frame | undefined> {
-  for (let i = 0; i < tries; i++) {
-    for (const f of win.frames())
-      if (
-        await f
-          .locator("#url")
-          .count()
-          .catch(() => 0)
-      )
-        return f;
-    await sleep(300);
-  }
-  return undefined;
-}
+const settingsFrame = (win: Page) => frameWith(win, "#url");
 const treeLabels = (win: Page) =>
   win.locator(".monaco-list-row .label-name").evaluateAll((els) => els.map((e) => e.textContent?.trim()));
 
@@ -39,13 +25,13 @@ const treeLabels = (win: Page) =>
     // 2) Add API → "New API" node + settings tab in the editor area. No top input box.
     await welcome.getByRole("button", { name: "Add API" }).click();
     let f = await settingsFrame(s.win);
-    console.log("tree:", await treeLabels(s.win), "| settings tab:", !!f);
+    console.log("settings tab open; tree:", await treeLabels(s.win));
     console.log("quick input visible:", await s.win.locator(".quick-input-widget:visible").count());
-    await f!.locator("#url").fill(`${gw.origin}/swagger-ui/index.html`);
+    await f.locator("#url").fill(`${gw.origin}/swagger-ui/index.html`);
     await s.win.screenshot({ path: path.join(E2E_ROOT, "ui-2-new-api.png") });
 
     // 3) Save → tab closes, the API replaces "New API".
-    await f!.locator("#save").click();
+    await f.locator("#save").click();
     await sleep(3000);
     console.log("tree after save:", await treeLabels(s.win));
 
@@ -58,11 +44,11 @@ const treeLabels = (win: Page) =>
       .first()
       .click();
     f = await settingsFrame(s.win);
-    console.log("prefilled url:", await f?.locator("#url").inputValue());
-    await f!.getByLabel("Bearer token").check();
-    await f!.locator("#token").fill("secret-token");
+    console.log("prefilled url:", await f.locator("#url").inputValue());
+    await f.getByLabel("Bearer token").check();
+    await f.locator("#token").fill("secret-token");
     await s.win.screenshot({ path: path.join(E2E_ROOT, "ui-3-settings.png") });
-    await f!.locator("#save").click();
+    await f.locator("#save").click();
     await sleep(3000);
     console.log(
       "root description:",
@@ -79,13 +65,13 @@ const treeLabels = (win: Page) =>
     f = await settingsFrame(s.win);
     console.log(
       "saved row:",
-      await f!.locator("#savedToken").innerText(),
+      await f.locator("#savedToken").innerText(),
       "| token value:",
-      await f!.locator("#token").inputValue()
+      await f.locator("#token").inputValue()
     );
-    await f!.locator("#token").fill("new-token");
-    await f!.getByRole("button", { name: "Show token" }).click();
-    await f!.locator("#name").fill("Edited name");
+    await f.locator("#token").fill("new-token");
+    await f.getByRole("button", { name: "Show token" }).click();
+    await f.locator("#name").fill("Edited name");
     await sleep(600);
     console.log("tab title:", await s.win.locator(".tab.active .label-name").first().textContent());
     await s.win.screenshot({ path: path.join(E2E_ROOT, "ui-4-polish.png") });

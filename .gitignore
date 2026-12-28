@@ -4,7 +4,7 @@ dist/
 *.map
 .DS_Store
 
-# generated from swagger-ui-dist by scripts/copy-swagger-ui.mjs (npm run copy-assets)
+# generated from swagger-ui-dist by scripts/copy-swagger-ui.mjs (npm run assets)
 media/swagger-ui/
 
 # Playwright output
